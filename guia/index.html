@@ -120,13 +120,318 @@
 
   <section id="modulo-01">
     <h2>Módulo 1. Python para quien viene de TypeScript</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>Python es un lenguaje de tipado dinámico que domina el machine learning. Como vienes de TypeScript, ya sabes programar: te falta cambiar de sintaxis, de herramientas y de costumbres.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Un equipo de soporte exporta sus tickets a un archivo. Vienen con espacios de más, filas repetidas y categorías mal escritas. Antes de entrenar un modelo, alguien escribe un script de Python que los limpia.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <div class="tabla"><table>
+      <thead><tr><th>TypeScript</th><th>Python</th></tr></thead>
+      <tbody>
+        <tr><td><code>const x: number = 1</code></td><td><code>x: int = 1</code> (no hay <code>const</code>)</td></tr>
+        <tr><td>Llaves <code>{ }</code></td><td>Sangría de 4 espacios</td></tr>
+        <tr><td><code>null</code> y <code>undefined</code></td><td><code>None</code></td></tr>
+        <tr><td><code>Array</code>, objeto, <code>Set</code></td><td><code>list</code>, <code>dict</code>, <code>set</code></td></tr>
+        <tr><td><code>type A = "x" | "y"</code></td><td><code>A = Literal["x", "y"]</code></td></tr>
+        <tr><td><code>type T = { id: string }</code></td><td><code>class T(TypedDict): id: str</code></td></tr>
+        <tr><td><code>xs.filter(p).map(g)</code></td><td><code>[g(x) for x in xs if p(x)]</code></td></tr>
+        <tr><td><code>`Hola ${n}`</code></td><td><code>f"Hola {n}"</code></td></tr>
+        <tr><td><code>package.json</code> y <code>node_modules</code></td><td><code>requirements.txt</code> y entorno virtual</td></tr>
+        <tr><td>Jest o Vitest</td><td><code>pytest</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>Las anotaciones de tipo <strong>no se comprueban al ejecutar</strong>. Sirven al editor y a herramientas como mypy. Para validar datos externos necesitas código, o una librería como Pydantic.</p>
+    <p>Un <strong>entorno virtual</strong> es una carpeta con los paquetes de un solo proyecto. Así dos proyectos pueden usar versiones distintas.</p>
+    <p><code>pytest</code> busca archivos <code>test_*.py</code> o <code>*_test.py</code> y ejecuta las funciones que empiezan por <code>test_</code>. Cada <code>assert</code> es una comprobación.</p>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Creer que <code>x: int</code> impide asignar un texto. No lo impide.</li>
+      <li>Usar una lista como valor por defecto (<code>def f(xs=[])</code>). Se comparte entre llamadas. Usa <code>None</code> y crea la lista dentro.</li>
+      <li>Confundir <code>==</code> (mismo valor) con <code>is</code> (mismo objeto). Usa <code>is</code> para comparar con <code>None</code>.</li>
+      <li>Instalar paquetes sin activar el entorno virtual.</li>
+      <li>Leer <code>dict["clave"]</code> cuando puede faltar: lanza <code>KeyError</code>. Usa <code>.get()</code>.</li>
+    </ul>
+
+    <h3>5. Práctica: limpiar una lista de tickets</h3>
+    <p><strong>Requisitos:</strong> Python 3. En Debian o Ubuntu puede faltar el soporte de entornos virtuales: <code>sudo apt install python3-venv</code> (o la versión concreta, por ejemplo <code>python3.14-venv</code>).</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Soy programador de TypeScript y estoy aprendiendo Python.
+Crea limpiar.py con un TypedDict Ticket (id, subject, body, category, createdAt)
+y una función limpiar_tickets que normalice espacios, descarte tickets sin id
+o sin texto, elimine ids repetidos y convierta categorías desconocidas en "other".
+Añade test_limpiar.py con pytest. Explica cada construcción comparándola con TypeScript.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li>En una carpeta nueva: <code>python3 -m venv .venv</code></li>
+      <li>Activa el entorno: <code>source .venv/bin/activate</code> (Windows: <code>.venv\Scripts\activate</code>)</li>
+      <li>Instala: <code>python -m pip install pytest</code></li>
+      <li>Crea los dos archivos.</li>
+      <li>Ejecuta todas las pruebas: <code>python -m pytest -q</code></li>
+      <li>Ejecuta una sola: <code>python -m pytest -q test_limpiar.py::test_categoria_desconocida_es_other</code></li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>limpiar.py</code>:</p>
+<pre><code>from typing import Literal, TypedDict
+
+Categoria = Literal["billing", "technical", "account", "other"]
+CATEGORIAS: tuple[Categoria, ...] = ("billing", "technical", "account", "other")
+
+
+class Ticket(TypedDict):
+    id: str
+    subject: str
+    body: str
+    category: Categoria
+    createdAt: str  # ISO 8601
+
+
+def normalizar(texto: str) -&gt; str:
+    """Quita espacios sobrantes y saltos de línea."""
+    return " ".join(texto.split())
+
+
+def limpiar_tickets(crudos: list[dict[str, str]]) -&gt; list[Ticket]:
+    """Descarta tickets sin id o sin texto, y los repetidos por id."""
+    vistos: set[str] = set()
+    limpios: list[Ticket] = []
+    for crudo in crudos:
+        ticket_id = crudo.get("id", "").strip()
+        body = normalizar(crudo.get("body", ""))
+        if not ticket_id or not body or ticket_id in vistos:
+            continue
+        vistos.add(ticket_id)
+        categoria = crudo.get("category", "").strip().lower()
+        limpios.append(
+            Ticket(
+                id=ticket_id,
+                subject=normalizar(crudo.get("subject", "")),
+                body=body,
+                category=categoria if categoria in CATEGORIAS else "other",
+                createdAt=crudo.get("createdAt", ""),
+            )
+        )
+    return limpios</code></pre>
+    <p>Archivo <code>test_limpiar.py</code>:</p>
+<pre><code>from limpiar import limpiar_tickets
+
+
+def test_normaliza_texto_y_categoria():
+    [ticket] = limpiar_tickets(
+        [{"id": " 1 ", "body": "  No puedo\n entrar ", "category": "ACCOUNT"}]
+    )
+    assert ticket["id"] == "1"
+    assert ticket["body"] == "No puedo entrar"
+    assert ticket["category"] == "account"
+
+
+def test_descarta_vacios_y_repetidos():
+    crudos = [
+        {"id": "1", "body": "a"},
+        {"id": "1", "body": "b"},
+        {"id": "2", "body": "   "},
+        {"body": "sin id"},
+    ]
+    assert [t["id"] for t in limpiar_tickets(crudos)] == ["1"]
+
+
+def test_categoria_desconocida_es_other():
+    [ticket] = limpiar_tickets([{"id": "1", "body": "a", "category": "spam"}])
+    assert ticket["category"] == "other"</code></pre>
+    <p><strong>Resultado esperado:</strong> <code>3 passed</code>, y <code>1 passed</code> al ejecutar una sola prueba.</p>
+    <p><strong>Estado:</strong> ejecutado con Python 3.14.4 y pytest 9.2.0; las pruebas pasaron. El entorno se creó de otra forma porque en el equipo de prueba faltaba <code>python3.14-venv</code>, así que el paso 1 tal cual no se probó.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Python comprueba los tipos?</strong><br>No al ejecutar. Las anotaciones las usan el editor y herramientas como mypy. Los datos externos los valido de forma explícita.</p>
+    <p><strong>¿Para qué sirve un entorno virtual?</strong><br>Aísla las dependencias de cada proyecto. Junto con un <code>requirements.txt</code> con versiones permite reproducir la instalación.</p>
+    <p><strong>¿Lista, tupla, set o dict?</strong><br>Lista para una secuencia que cambia, tupla para una fija, set para valores únicos y búsqueda rápida, dict para pares clave y valor.</p>
+    <p><strong>¿Cómo pasas de TypeScript a Python sin perder calidad?</strong><br>Mantengo las mismas costumbres: anotaciones de tipo, funciones pequeñas, pruebas automáticas y un linter.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://docs.python.org/3/tutorial/venv.html">Python: entornos virtuales</a></li>
+      <li><a href="https://docs.python.org/3/library/typing.html">Python: typing</a></li>
+      <li><a href="https://docs.pytest.org/en/stable/getting-started.html">pytest: primeros pasos</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="modulo-02">
     <h2>Módulo 2. Machine learning: modelos, métricas y librerías</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>Machine learning es programar a partir de ejemplos. En lugar de escribir las reglas, das datos y un algoritmo aprende el patrón. El resultado es un <strong>modelo</strong>.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <ul>
+      <li><strong>Clasificación:</strong> decidir si un ticket es de facturación, técnico o de cuenta.</li>
+      <li><strong>Detección de anomalías:</strong> avisar cuando llegan muchos más tickets que de costumbre.</li>
+      <li><strong>Recomendación:</strong> sugerir al agente artículos de ayuda para un ticket.</li>
+    </ul>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <p>En el aprendizaje <strong>supervisado</strong> los ejemplos tienen respuesta (texto y categoría). En el <strong>no supervisado</strong> no la tienen, y el algoritmo busca estructura.</p>
+    <p>El flujo habitual es: reunir datos, separar entrenamiento y prueba, convertir el texto en números (por ejemplo con TF-IDF, que da más peso a palabras distintivas), entrenar, medir con datos no vistos y repetir.</p>
+    <h4>Métricas de clasificación</h4>
+    <ul>
+      <li><strong>Accuracy:</strong> proporción de aciertos. Engaña si las clases están desbalanceadas: si el 95 % no es fraude, decir siempre «no es fraude» acierta el 95 %.</li>
+      <li><strong>Precision:</strong> de lo que marqué como X, cuánto era X.</li>
+      <li><strong>Recall:</strong> de todo lo que era X, cuánto encontré.</li>
+      <li><strong>F1:</strong> media armónica de precision y recall.</li>
+      <li><strong>Matriz de confusión:</strong> muestra qué clase se confunde con cuál.</li>
+    </ul>
+    <h4>Anomalías y recomendación</h4>
+    <p><code>IsolationForest</code> separa los puntos con cortes al azar: los raros quedan aislados con menos cortes. En detección de <em>outliers</em> los datos de entrenamiento ya contienen rarezas; en detección de <em>novedad</em> están limpios y juzgas datos nuevos.</p>
+    <p>La recomendación <strong>basada en contenido</strong> usa las características de los artículos y el historial del propio usuario. El <strong>filtrado colaborativo</strong> usa las interacciones de muchos usuarios; puede sorprender más, pero le cuesta con usuarios o artículos sin historial.</p>
+    <h4>¿scikit-learn, PyTorch o TensorFlow?</h4>
+    <div class="tabla"><table>
+      <thead><tr><th>Librería</th><th>Úsala para</th></tr></thead>
+      <tbody>
+        <tr><td>scikit-learn</td><td>Datos tabulares, texto sencillo, clasificación, clustering y anomalías. Es el primer intento.</td></tr>
+        <tr><td>PyTorch</td><td>Redes neuronales: texto, imagen o audio complejos, y control del entrenamiento.</td></tr>
+        <tr><td>TensorFlow con Keras</td><td>También redes neuronales, con una API de alto nivel. Elige según lo que ya use el equipo.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li><strong>Fuga de datos (data leakage):</strong> información de prueba llega al entrenamiento y las métricas salen infladas. Separa primero; nunca hagas <code>fit</code> con los datos de prueba. Un <code>Pipeline</code> ayuda.</li>
+      <li><strong>Overfitting:</strong> el modelo memoriza el entrenamiento y falla con datos nuevos.</li>
+      <li>Mirar solo accuracy.</li>
+      <li>Usar una red neuronal cuando un modelo simple basta.</li>
+      <li>Tratar la probabilidad del modelo como certeza.</li>
+    </ul>
+
+    <h3>5. Práctica: clasificar tickets y detectar un pico</h3>
+    <p><strong>Requisitos:</strong> el módulo 1 y un entorno virtual activo.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea clasificador.py con scikit-learn: 10 tickets de ejemplo en español por
+categoría (billing, technical, account, other), separación estratificada,
+pipeline de TF-IDF y regresión logística, classification_report y matriz de
+confusión. Crea anomalias.py que use IsolationForest sobre tickets por hora.
+Explícame cada métrica con los números que salgan.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li><code>python -m pip install scikit-learn</code></li>
+      <li>Crea los dos archivos.</li>
+      <li><code>python clasificador.py</code></li>
+      <li><code>python anomalias.py</code></li>
+      <li>Añade ejemplos, repite y compara las métricas.</li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>clasificador.py</code>:</p>
+<pre><code>from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+
+DATOS = {
+    "billing": [
+        "Me cobraron dos veces este mes",
+        "Quiero un reembolso del último pago",
+        "La factura tiene un importe incorrecto",
+        "Mi tarjeta fue rechazada al pagar",
+        "No encuentro la factura de marzo",
+        "Sigo pagando después de cancelar el plan",
+        "El precio cobrado no coincide con el plan",
+        "Necesito cambiar la tarjeta de pago",
+        "Me llegó un cargo que no reconozco",
+        "Cómo descargo el recibo del pago",
+    ],
+    "technical": [
+        "La aplicación se cierra al abrir un archivo",
+        "Sale error 500 al guardar",
+        "La página carga muy lento",
+        "El botón de exportar no funciona",
+        "La app se queda en blanco",
+        "No se sincronizan los datos",
+        "Error de conexión con la API",
+        "El archivo adjunto no se sube",
+        "Las notificaciones no llegan al móvil",
+        "La búsqueda devuelve un error",
+    ],
+    "account": [
+        "No puedo entrar a mi cuenta",
+        "Olvidé mi contraseña",
+        "Quiero cambiar el correo de mi usuario",
+        "Mi cuenta está bloqueada",
+        "No recibo el código de verificación",
+        "Quiero eliminar mi cuenta",
+        "Alguien más accedió a mi usuario",
+        "Cómo activo la verificación en dos pasos",
+        "El enlace para restablecer la contraseña expiró",
+        "Quiero añadir otro usuario a mi equipo",
+    ],
+    "other": [
+        "Tienen oficinas en Madrid",
+        "Quiero hacer una sugerencia",
+        "Buscan personal para soporte",
+        "Gracias por la ayuda de ayer",
+        "Cuál es el horario de atención",
+        "Me gustaría ser distribuidor",
+        "Ofrecen descuentos para estudiantes",
+        "Dónde leo las novedades del producto",
+        "Quiero agendar una demostración",
+        "Tienen documentación en inglés",
+    ],
+}
+
+textos = [t for lista in DATOS.values() for t in lista]
+etiquetas = [c for c, lista in DATOS.items() for _ in lista]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    textos, etiquetas, test_size=0.3, random_state=42, stratify=etiquetas
+)
+
+# El pipeline aprende el vocabulario solo con los datos de entrenamiento.
+modelo = make_pipeline(
+    TfidfVectorizer(strip_accents="unicode"),
+    LogisticRegression(max_iter=1000),
+)
+modelo.fit(X_train, y_train)
+predicho = modelo.predict(X_test)
+
+print(classification_report(y_test, predicho, zero_division=0))
+print("Matriz de confusión (filas: real, columnas: predicho)")
+print(list(modelo.classes_))
+print(confusion_matrix(y_test, predicho, labels=modelo.classes_))
+
+nuevo = "Me cobraron de más en la factura"
+confianza = modelo.predict_proba([nuevo])[0].max()
+print(f"{nuevo!r} -&gt; {modelo.predict([nuevo])[0]} (confianza {confianza:.2f})")</code></pre>
+    <p>Archivo <code>anomalias.py</code>:</p>
+<pre><code>from sklearn.ensemble import IsolationForest
+
+# Tickets recibidos por hora. El 95 es un pico.
+por_hora = [12, 15, 11, 14, 13, 16, 12, 95, 14, 13, 15, 12]
+X = [[n] for n in por_hora]
+
+detector = IsolationForest(contamination=0.1, random_state=42)
+marcas = detector.fit_predict(X)  # -1 es anomalía, 1 es normal
+
+print([n for n, marca in zip(por_hora, marcas) if marca == -1])</code></pre>
+    <p><strong>Resultado esperado:</strong> accuracy de 0.67 sobre 12 tickets de prueba, con la frase nueva clasificada como <code>billing</code> y confianza 0.36. <code>anomalias.py</code> imprime <code>[16, 95]</code>. Con otras versiones los números pueden variar.</p>
+    <p>Dos lecciones: con tan pocos datos el modelo es flojo, y un solo ticket cambia mucho las métricas. Además, <code>contamination=0.1</code> obliga a marcar cerca del 10 % de los puntos, por eso aparece el 16 junto al pico real.</p>
+    <p><strong>Estado:</strong> ejecutado con Python 3.14.4 y scikit-learn 1.10.0.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Precision o recall?</strong><br>Depende del costo del error. Si perder un caso urgente es grave, priorizo recall. Si una falsa alarma es cara, priorizo precision.</p>
+    <p><strong>¿Cómo detectas overfitting?</strong><br>El resultado en entrenamiento es mucho mejor que en validación. Lo reduzco con más datos, un modelo más simple o regularización.</p>
+    <p><strong>¿Qué es data leakage?</strong><br>Usar al entrenar información que no tendrás al predecir. Separo los datos primero y meto el preprocesado en un pipeline.</p>
+    <p><strong>¿Cuándo no usarías machine learning?</strong><br>Cuando unas reglas claras resuelven el problema, o cuando no hay datos representativos.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://scikit-learn.org/stable/modules/model_evaluation.html">scikit-learn: métricas</a></li>
+      <li><a href="https://scikit-learn.org/stable/common_pitfalls.html">scikit-learn: errores comunes</a></li>
+      <li><a href="https://scikit-learn.org/stable/modules/outlier_detection.html">scikit-learn: detección de anomalías</a></li>
+      <li><a href="https://developers.google.com/machine-learning/recommendation/content-based/basics">Google: basado en contenido</a></li>
+      <li><a href="https://developers.google.com/machine-learning/recommendation/collaborative/basics">Google: filtrado colaborativo</a></li>
+      <li><a href="https://docs.pytorch.org/tutorials/beginner/basics/intro.html">PyTorch: conceptos básicos</a></li>
+      <li><a href="https://www.tensorflow.org/guide/keras">TensorFlow: Keras</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
