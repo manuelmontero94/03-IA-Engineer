@@ -33,6 +33,7 @@
     <ul>
       <li><a href="#introduccion">Introducción</a></li>
       <li><a href="#requisitos">Requisitos del puesto</a></li>
+      <li><a href="#instalar-docker">Guía: instalar Docker</a></li>
     </ul>
     <ol>
       <li><a href="#modulo-01">Python para quien viene de TypeScript</a></li>
@@ -437,25 +438,540 @@ print([n for n, marca in zip(por_hora, marcas) if marca == -1])</code></pre>
 
   <section id="modulo-03">
     <h2>Módulo 3. APIs REST y modelos como servicio</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>Una API REST permite que un programa pida algo a otro por HTTP. «Servir un modelo» es cargarlo una vez en un proceso y responder predicciones a través de esa API.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Un usuario crea un ticket en la web. El backend en Node envía el texto al servicio de Python, que responde «facturación, confianza 0.42». El ticket llega al equipo correcto, o a revisión humana si la confianza es baja.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <p>El cliente envía un método (<code>GET</code>, <code>POST</code>…) a una ruta y recibe un código de estado y, normalmente, JSON.</p>
+    <div class="tabla"><table>
+      <thead><tr><th>Código</th><th>Significado</th></tr></thead>
+      <tbody>
+        <tr><td>2xx</td><td>Correcto (200 OK, 201 creado)</td></tr>
+        <tr><td>4xx</td><td>Error del cliente (400, 401 sin autenticar, 404, 422 datos que no cumplen las reglas)</td></tr>
+        <tr><td>5xx</td><td>Error del servidor (500, 503)</td></tr>
+      </tbody>
+    </table></div>
+    <p><strong>FastAPI</strong> usa las anotaciones de tipo y <strong>Pydantic</strong> para validar la entrada al ejecutar y para generar la documentación en <code>/docs</code>. Es parecido a usar Zod en TypeScript.</p>
+    <p>El modelo se entrena en un script, se guarda en un archivo (aquí con <code>joblib</code>) y la API lo carga al arrancar. Dos reglas: <strong>no cargues archivos de modelo de origen no confiable</strong>, porque pueden ejecutar código, y usa al servir las mismas versiones de librerías que al entrenar.</p>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Cargar o entrenar el modelo en cada petición.</li>
+      <li>Devolver <code>200</code> con un mensaje de error dentro.</li>
+      <li>Confiar en el tipo de TypeScript de la respuesta: <code>as Prediccion</code> no valida nada.</li>
+      <li>Llamar sin timeout: si el servicio se cuelga, tu API también.</li>
+      <li>Creer que <code>/health</code> correcto significa que las predicciones son buenas.</li>
+    </ul>
+
+    <h3>5. Práctica: exponer el clasificador y consumirlo desde TypeScript</h3>
+    <p><strong>Requisitos:</strong> módulos 1 y 2, y Node.js con soporte para ejecutar archivos <code>.ts</code> (se probó con la versión 26).</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Tengo clasificador.py, que entrena un pipeline de scikit-learn llamado modelo.
+Crea entrenar.py que lo guarde con joblib, y main.py con FastAPI: GET /health y
+POST /predict que valide la entrada con Pydantic y devuelva category y confidence.
+Añade pruebas con TestClient y un cliente.ts que llame a la API con timeout.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li>Carpeta nueva con <code>clasificador.py</code> del módulo 2 y un entorno virtual activo.</li>
+      <li>Crea los archivos de abajo y ejecuta <code>python -m pip install -r requirements.txt</code></li>
+      <li><code>python entrenar.py</code></li>
+      <li><code>python -m pytest -q</code></li>
+      <li><code>fastapi dev main.py</code> y abre <code>http://127.0.0.1:8000/docs</code></li>
+      <li>En otra terminal: <code>node cliente.ts</code></li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>requirements.txt</code>:</p>
+    <pre><code>fastapi[standard]==0.168.4
+scikit-learn==1.10.0
+joblib==1.6.0
+pytest==9.2.0</code></pre>
+    <p>Archivo <code>entrenar.py</code>:</p>
+    <pre><code>import joblib
+
+from clasificador import modelo  # al importarlo, entrena el modelo
+
+joblib.dump(modelo, "modelo.joblib")
+print("Modelo guardado en modelo.joblib")</code></pre>
+    <p>Archivo <code>main.py</code>:</p>
+    <pre><code>from typing import Literal
+
+import joblib
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+
+# Carga solo archivos propios: un joblib ajeno puede ejecutar código.
+modelo = joblib.load("modelo.joblib")
+app = FastAPI(title="Clasificador de tickets")
+
+
+class Entrada(BaseModel):
+    subject: str = Field(default="", max_length=200)
+    body: str = Field(min_length=1, max_length=5000)
+
+
+class Prediccion(BaseModel):
+    category: Literal["billing", "technical", "account", "other"]
+    confidence: float
+
+
+@app.get("/health")
+def health() -&gt; dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/predict")
+def predict(entrada: Entrada) -&gt; Prediccion:
+    texto = f"{entrada.subject} {entrada.body}".strip()
+    probabilidades = modelo.predict_proba([texto])[0]
+    mejor = probabilidades.argmax()
+    return Prediccion(
+        category=str(modelo.classes_[mejor]),
+        confidence=round(float(probabilidades[mejor]), 2),
+    )</code></pre>
+    <p>Archivo <code>test_api.py</code>:</p>
+    <pre><code>from fastapi.testclient import TestClient
+
+from main import app
+
+client = TestClient(app)
+
+
+def test_predice_una_categoria():
+    respuesta = client.post("/predict", json={"body": "Me cobraron dos veces"})
+    assert respuesta.status_code == 200
+    assert respuesta.json()["category"] == "billing"
+
+
+def test_rechaza_body_vacio():
+    assert client.post("/predict", json={"body": ""}).status_code == 422</code></pre>
+    <p>Archivo <code>cliente.ts</code>:</p>
+    <pre><code>type Prediccion = {
+  category: "billing" | "technical" | "account" | "other";
+  confidence: number;
+};
+
+async function clasificar(body: string): Promise&lt;Prediccion&gt; {
+  const respuesta = await fetch("http://127.0.0.1:8000/predict", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ body }),
+    signal: AbortSignal.timeout(2000),
+  });
+  if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+  return (await respuesta.json()) as Prediccion;
+}
+
+console.log(await clasificar("Me cobraron dos veces este mes"));</code></pre>
+    <p><strong>Resultado esperado:</strong> <code>2 passed</code>, y <code>node cliente.ts</code> imprime <code>{ category: 'billing', confidence: 0.42 }</code>.</p>
+    <p><strong>Estado:</strong> ejecutado con Python 3.14.4, FastAPI 0.168.4 y Node 26.14.0; las pruebas, la API y el cliente funcionaron. La página <code>/docs</code> respondió 200, pero no se revisó en un navegador.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Cómo pondrías un modelo en producción?</strong><br>Lo guardo como artefacto versionado, lo cargo al arrancar un servicio con validación de entrada, health check, timeouts, logs y métricas, y lo despliego en un contenedor.</p>
+    <p><strong>¿Por qué un servicio aparte en Python?</strong><br>El ecosistema de ML está en Python y así escala y se despliega por separado. El costo es una llamada de red más, que puede fallar.</p>
+    <p><strong>¿Inferencia en línea o por lotes?</strong><br>En línea cuando el usuario espera la respuesta. Por lotes cuando se puede calcular antes, por ejemplo de noche.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://fastapi.tiangolo.com/tutorial/first-steps/">FastAPI: primeros pasos</a></li>
+      <li><a href="https://scikit-learn.org/stable/model_persistence.html">scikit-learn: guardar modelos</a></li>
+      <li><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status">MDN: códigos de estado HTTP</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="modulo-04">
     <h2>Módulo 4. Docker y nociones de Kubernetes</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p><strong>Docker</strong> empaqueta una aplicación con todo lo que necesita para ejecutarse igual en cualquier máquina. <strong>Kubernetes</strong> gestiona muchos contenedores en varias máquinas.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Tu API funciona en tu portátil, pero en el servidor falla porque hay otra versión de Python. Con un contenedor, ambos usan la misma.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <ul>
+      <li><strong>Imagen:</strong> plantilla inmutable por capas, con archivos, variables y comando de arranque.</li>
+      <li><strong>Contenedor:</strong> una instancia en ejecución de una imagen. Lo que escribe dentro se pierde al borrarlo, salvo que uses volúmenes.</li>
+      <li><strong>Dockerfile:</strong> la receta de la imagen. Cada capa se guarda en caché, por eso las dependencias se copian antes que el código.</li>
+    </ul>
+    <p>En Kubernetes (solo el concepto):</p>
+    <ul>
+      <li><strong>Pod:</strong> la unidad más pequeña; uno o varios contenedores juntos.</li>
+      <li><strong>Deployment:</strong> mantiene el número deseado de Pods y los actualiza.</li>
+      <li><strong>Service:</strong> una dirección estable delante de varios Pods.</li>
+    </ul>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Confundir imagen con contenedor.</li>
+      <li>Meter claves o <code>.env</code> dentro de la imagen.</li>
+      <li>Ejecutar el proceso como <code>root</code>.</li>
+      <li>No usar <code>.dockerignore</code> y copiar <code>.venv</code> o datos.</li>
+      <li>Usar Kubernetes para una sola aplicación pequeña.</li>
+    </ul>
+
+    <h3>5. Práctica: ejecutar la API en un contenedor</h3>
+    <h4 id="instalar-docker">Guía: instalar Docker en Ubuntu</h4>
+    <p>Sigue la documentación oficial. Sirve para Ubuntu 26.04, 24.04 y 22.04, entre otras versiones; las distribuciones derivadas (como Linux Mint) no tienen soporte oficial. Los comandos piden <code>sudo</code>: léelos antes de ejecutarlos.</p>
+    <p><strong>1. Comprueba tu sistema.</strong></p>
+    <pre><code>cat /etc/os-release</code></pre>
+    <p><strong>2. Quita paquetes no oficiales que puedan chocar.</strong> Es normal que <code>apt</code> diga que no hay ninguno. Si ya usas Docker o Podman con otros proyectos, revisa antes qué se va a quitar.</p>
+    <pre><code>sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc | cut -f1)</code></pre>
+    <p><strong>3. Añade el repositorio oficial.</strong></p>
+    <pre><code>sudo apt update
+sudo apt install ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources &lt;&lt;EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release &amp;&amp; echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update</code></pre>
+    <p><strong>4. Instala.</strong></p>
+    <pre><code>sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin</code></pre>
+    <p><strong>5. Verifica.</strong> Debes ver el servicio activo y un mensaje de saludo de <code>hello-world</code>. Si el servicio no está activo, ejecuta <code>sudo systemctl start docker</code>.</p>
+    <pre><code>sudo systemctl status docker
+sudo docker run hello-world</code></pre>
+    <p><strong>6. Opcional: usarlo sin <code>sudo</code>.</strong> Ten en cuenta que <strong>el grupo <code>docker</code> da privilegios equivalentes a root</strong>. Si no quieres eso, salta este paso y antepón <code>sudo</code> a los comandos <code>docker</code> de esta guía. Después de ejecutarlo, cierra sesión y vuelve a entrar.</p>
+    <pre><code>sudo usermod -aG docker $USER</code></pre>
+    <p><strong>Para desinstalar:</strong> el comando siguiente quita los paquetes. Las imágenes y volúmenes se conservan; la documentación oficial explica cómo borrarlos.</p>
+    <pre><code>sudo apt purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras</code></pre>
+    <p><strong>Estado: no probado.</strong> Estos pasos se copiaron de la documentación oficial y no se ejecutaron.</p>
+    <h4>Práctica con Docker</h4>
+    <p><strong>Requisitos:</strong> la carpeta del módulo 3 y Docker instalado con la guía anterior.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea un Dockerfile para mi API de FastAPI (main.py, entrenar.py, clasificador.py,
+requirements.txt). Entrena el modelo al construir la imagen, ejecuta con un usuario
+sin privilegios y añade .dockerignore. Explica cada línea.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li>Crea <code>Dockerfile</code> y <code>.dockerignore</code> junto a la API.</li>
+      <li><code>docker build -t clasificador .</code></li>
+      <li><code>docker run --rm -p 8000:8000 clasificador</code></li>
+      <li>En otra terminal: <code>curl http://127.0.0.1:8000/health</code></li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>Dockerfile</code>:</p>
+    <pre><code>FROM python:3.14-slim
+WORKDIR /code
+
+# Primero las dependencias: esta capa se reutiliza si solo cambia el código.
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY clasificador.py entrenar.py main.py ./
+# Entrena dentro de la imagen, con la misma versión de scikit-learn que sirve.
+RUN python entrenar.py
+
+RUN useradd --create-home app
+USER app
+
+EXPOSE 8000
+CMD ["fastapi", "run", "main.py", "--port", "8000"]</code></pre>
+    <p>Archivo <code>.dockerignore</code>:</p>
+    <pre><code>.venv
+__pycache__
+*.joblib
+.env</code></pre>
+    <p><strong>Resultado esperado:</strong> <code>{"status":"ok"}</code>.</p>
+    <p><strong>Estado: no probado.</strong> Docker no estaba instalado en el equipo de prueba, así que ni la instalación, ni el <code>Dockerfile</code>, ni el <code>docker build</code> se ejecutaron. Sí se probó la API sin contenedor (módulo 3).</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Contenedor o máquina virtual?</strong><br>El contenedor aísla procesos y comparte el núcleo del sistema anfitrión; la máquina virtual incluye su propio sistema operativo. El contenedor es más ligero.</p>
+    <p><strong>¿Cómo harías una imagen más segura y rápida de construir?</strong><br>Imagen base pequeña y con versión fija, usuario sin privilegios, <code>.dockerignore</code>, sin secretos y dependencias antes que el código.</p>
+    <p><strong>¿Sabes Kubernetes?</strong><br>Responde con lo real: por ejemplo, «Conozco Pod, Deployment y Service; no lo he operado en producción».</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://docs.docker.com/engine/install/ubuntu/">Docker: instalar en Ubuntu</a></li>
+      <li><a href="https://docs.docker.com/engine/install/linux-postinstall/">Docker: pasos posteriores</a></li>
+      <li><a href="https://docs.docker.com/get-started/docker-overview/">Docker: contenedores e imágenes</a></li>
+      <li><a href="https://docs.docker.com/build/building/best-practices/">Docker: buenas prácticas</a></li>
+      <li><a href="https://fastapi.tiangolo.com/deployment/docker/">FastAPI: en contenedores</a></li>
+      <li><a href="https://kubernetes.io/docs/concepts/overview/">Kubernetes: visión general</a></li>
+      <li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">Kubernetes: Deployment</a></li>
+      <li><a href="https://kubernetes.io/docs/concepts/services-networking/service/">Kubernetes: Service</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="modulo-05">
     <h2>Módulo 5. SQL y NoSQL</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>Una base de datos <strong>SQL</strong> (relacional) guarda filas en tablas con un esquema fijo y relaciones entre ellas. <strong>NoSQL</strong> agrupa otros modelos; MongoDB guarda documentos parecidos a JSON.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Cada ticket pertenece a un cliente. En PostgreSQL guardas clientes y tickets en dos tablas unidas por un id. En MongoDB puedes meter los datos del cliente dentro del propio ticket.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <ul>
+      <li><strong>Clave primaria:</strong> identifica cada fila; es única y no nula.</li>
+      <li><strong>Clave foránea:</strong> la base de datos impide apuntar a una fila que no existe.</li>
+      <li><strong>Restricciones</strong> como <code>CHECK</code> y <code>NOT NULL</code> rechazan datos inválidos.</li>
+      <li><strong>Índice:</strong> acelera búsquedas a cambio de espacio y escrituras más lentas. PostgreSQL no indexa solo las columnas de una clave foránea.</li>
+      <li><strong>Transacción (ACID):</strong> varios cambios se aplican todos o ninguno.</li>
+      <li>PostgreSQL también guarda JSON con el tipo <code>jsonb</code>.</li>
+    </ul>
+    <p>En MongoDB la regla de diseño es: los datos que se leen juntos se guardan juntos. Puedes <strong>incrustar</strong> (embedding) o <strong>referenciar</strong>. No impone claves foráneas: la coherencia la cuida tu aplicación. Las consultas de resumen usan un <em>aggregation pipeline</em> por etapas.</p>
+    <div class="tabla"><table>
+      <thead><tr><th>Idea</th><th>SQL</th><th>MongoDB</th></tr></thead>
+      <tbody>
+        <tr><td>Filtrar</td><td><code>WHERE</code></td><td><code>$match</code></td></tr>
+        <tr><td>Agrupar</td><td><code>GROUP BY</code></td><td><code>$group</code></td></tr>
+        <tr><td>Ordenar</td><td><code>ORDER BY</code></td><td><code>$sort</code></td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Creer que NoSQL significa «sin esquema»: el esquema existe, en tu código.</li>
+      <li>Construir SQL concatenando texto del usuario. Usa consultas con parámetros para evitar inyección SQL.</li>
+      <li>Poner índices en todas las columnas.</li>
+      <li>Duplicar datos en documentos y olvidar actualizar las copias.</li>
+      <li>Elegir NoSQL «porque escala» sin mirar cómo se consultan los datos.</li>
+    </ul>
+
+    <h3>5. Práctica: los mismos tickets en PostgreSQL y MongoDB</h3>
+    <p><strong>Requisitos:</strong> Docker (ver la <a href="#instalar-docker">guía de instalación</a>) y Node.js.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea tickets.sql para PostgreSQL con tablas clientes y tickets (claves, CHECK,
+índice), datos de ejemplo y una consulta de tickets por categoría de clientes pro.
+Crea mongo.mjs con el driver oficial que haga lo mismo con el cliente incrustado y
+un aggregation pipeline. Explica las diferencias de diseño.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li>Crea los dos archivos en una carpeta nueva.</li>
+      <li>Ejecuta los comandos:</li>
+    </ol>
+    <pre><code>docker run --name pg -e POSTGRES_PASSWORD=solo-local -p 127.0.0.1:5432:5432 -d postgres:18
+docker exec pg pg_isready                  # repite hasta que acepte conexiones
+docker exec -i pg psql -U postgres &lt; tickets.sql
+
+docker run --name mongo -p 127.0.0.1:27017:27017 -d mongo:8.0
+npm init -y
+npm install mongodb
+node mongo.mjs
+
+docker rm -f pg mongo                      # borra los contenedores y sus datos de práctica</code></pre>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>tickets.sql</code>:</p>
+    <pre><code>DROP TABLE IF EXISTS tickets, clientes;
+
+CREATE TABLE clientes (
+  id     text PRIMARY KEY,
+  nombre text NOT NULL,
+  plan   text NOT NULL CHECK (plan IN ('free', 'pro'))
+);
+
+CREATE TABLE tickets (
+  id         text PRIMARY KEY,
+  cliente_id text NOT NULL REFERENCES clientes (id),
+  subject    text NOT NULL,
+  body       text NOT NULL,
+  category   text NOT NULL
+             CHECK (category IN ('billing', 'technical', 'account', 'other')),
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX tickets_cliente_idx ON tickets (cliente_id);
+
+INSERT INTO clientes VALUES ('c1', 'Ana', 'pro'), ('c2', 'Luis', 'free');
+
+INSERT INTO tickets VALUES
+  ('t1', 'c1', 'Cobro doble', 'Me cobraron dos veces', 'billing',   '2026-12-01T10:00:00Z'),
+  ('t2', 'c1', 'Error 500',   'Falla al guardar',      'technical', '2026-12-02T11:00:00Z'),
+  ('t3', 'c2', 'Contraseña',  'Olvidé mi contraseña',  'account',   '2026-12-03T12:00:00Z'),
+  ('t4', 'c2', 'Factura',     'No encuentro la factura', 'billing', '2026-12-04T13:00:00Z');
+
+-- Tickets por categoría de los clientes pro
+SELECT t.category, count(*)::int AS total
+FROM tickets t
+JOIN clientes c ON c.id = t.cliente_id
+WHERE c.plan = 'pro'
+GROUP BY t.category
+ORDER BY t.category;</code></pre>
+    <p>Archivo <code>mongo.mjs</code>:</p>
+    <pre><code>import { MongoClient } from "mongodb";
+
+const cliente = new MongoClient(process.env.MONGO_URL ?? "mongodb://127.0.0.1:27017");
+const tickets = cliente.db("soporte").collection("tickets");
+
+const ana = { id: "c1", nombre: "Ana", plan: "pro" };
+const luis = { id: "c2", nombre: "Luis", plan: "free" };
+
+await tickets.deleteMany({});
+// El cliente va incrustado en cada ticket: se lee todo sin JOIN.
+await tickets.insertMany([
+  { _id: "t1", cliente: ana, category: "billing", body: "Me cobraron dos veces" },
+  { _id: "t2", cliente: ana, category: "technical", body: "Falla al guardar" },
+  { _id: "t3", cliente: luis, category: "account", body: "Olvidé mi contraseña" },
+  { _id: "t4", cliente: luis, category: "billing", body: "No encuentro la factura" },
+]);
+await tickets.createIndex({ "cliente.plan": 1 });
+
+const resultado = await tickets
+  .aggregate([
+    { $match: { "cliente.plan": "pro" } },
+    { $group: { _id: "$category", total: { $sum: 1 } } },
+    { $sort: { _id: 1 } },
+  ])
+  .toArray();
+
+console.log(resultado);
+await cliente.close();</code></pre>
+    <p><strong>Resultado esperado:</strong> ambos cuentan 1 ticket de <code>billing</code> y 1 de <code>technical</code> (los de Ana, el cliente pro).</p>
+    <p><strong>Estado:</strong> <code>tickets.sql</code> se ejecutó en PostgreSQL 19.0 y <code>mongo.mjs</code> en MongoDB 8.3.16, con binarios temporales y el SQL enviado desde un cliente de Node. <strong>Los comandos de Docker y <code>psql</code> no se probaron</strong> porque Docker no está instalado; usan las imágenes <code>postgres:18</code> y <code>mongo:8.0</code>.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Cuándo SQL y cuándo NoSQL?</strong><br>SQL cuando hay relaciones, transacciones y consultas variadas. Un documento cuando el dato se lee como una unidad y su forma cambia. Por defecto empiezo con PostgreSQL.</p>
+    <p><strong>Una consulta va lenta, ¿qué haces?</strong><br>Miro el plan con <code>EXPLAIN ANALYZE</code>, reviso índices y filtros, y mido antes y después.</p>
+    <p><strong>¿Incrustar o referenciar?</strong><br>Incrusto lo que se lee junto y cambia poco. Referencio lo que crece sin límite, se comparte o cambia a menudo.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://www.postgresql.org/docs/current/ddl-constraints.html">PostgreSQL: restricciones</a></li>
+      <li><a href="https://www.postgresql.org/docs/current/indexes-intro.html">PostgreSQL: índices</a></li>
+      <li><a href="https://www.postgresql.org/docs/current/datatype-json.html">PostgreSQL: tipos JSON</a></li>
+      <li><a href="https://www.mongodb.com/docs/manual/data-modeling/">MongoDB: modelado de datos</a></li>
+      <li><a href="https://www.mongodb.com/docs/manual/aggregation/">MongoDB: agregación</a></li>
+      <li><a href="https://github.com/docker-library/docs/blob/master/postgres/README.md">Imagen oficial de PostgreSQL</a></li>
+      <li><a href="https://github.com/docker-library/docs/blob/master/mongo/README.md">Imagen oficial de MongoDB</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="modulo-06">
     <h2>Módulo 6. LLMs, embeddings y RAG <span class="star" title="Tema principal del puesto">★</span></h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>Un <strong>LLM</strong> (modelo de lenguaje grande) genera texto prediciendo el siguiente fragmento. Un <strong>embedding</strong> es una lista de números que representa el significado de un texto. <strong>RAG</strong> (retrieval-augmented generation) es buscar información relevante y dársela al LLM junto con la pregunta.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Llega «aparece un pago repetido en mi tarjeta». El sistema encuentra el caso resuelto «me cobraron dos veces», aunque casi no comparten palabras, y el LLM redacta una respuesta basada en esa solución.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <ul>
+      <li>El LLM procesa <strong>tokens</strong> (trozos de palabra) dentro de una <strong>ventana de contexto</strong> limitada. Se paga y se tarda según los tokens.</li>
+      <li>La <strong>temperatura</strong>, cuando el modelo la ofrece, regula la variación de las respuestas.</li>
+      <li>Textos con significado parecido tienen vectores cercanos. La cercanía se mide con <strong>similitud coseno</strong>.</li>
+    </ul>
+    <p>RAG tiene dos fases:</p>
+    <ol>
+      <li><strong>Indexar:</strong> partir los documentos en trozos (chunks), calcular sus embeddings y guardarlos, por ejemplo en PostgreSQL con <strong>pgvector</strong>.</li>
+      <li><strong>Consultar:</strong> calcular el embedding de la pregunta, recuperar los trozos más cercanos, ponerlos en el prompt y generar la respuesta.</li>
+    </ol>
+    <p>En pgvector, <code>&lt;=&gt;</code> es la distancia coseno (menor es más parecido):</p>
+    <pre><code>CREATE EXTENSION vector;
+CREATE TABLE casos (id text PRIMARY KEY, texto text, embedding vector(384));
+
+-- $1 es el vector de la consulta
+SELECT texto, 1 - (embedding &lt;=&gt; $1) AS similitud
+FROM casos
+ORDER BY embedding &lt;=&gt; $1
+LIMIT 3;</code></pre>
+    <p>Este SQL es ilustrativo y no se ejecutó; se usará en el proyecto final.</p>
+    <p><strong>RAG o fine-tuning:</strong> RAG aporta datos actuales y propios sin reentrenar. El fine-tuning ajusta el comportamiento o el formato del modelo.</p>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Creer que RAG elimina las alucinaciones. Las reduce; si recupera mal, responde mal.</li>
+      <li>Mezclar embeddings de modelos distintos. Si cambias de modelo, vuelve a indexar.</li>
+      <li>Interpretar la similitud como probabilidad de acierto.</li>
+      <li>No tener umbral: siempre habrá un «más cercano», aunque no tenga relación.</li>
+      <li>Trozos demasiado largos: este modelo trunca a 128 tokens.</li>
+      <li>Ignorar permisos: un usuario no debe recuperar documentos que no puede ver.</li>
+    </ul>
+
+    <h3>5. Práctica: buscar tickets similares con embeddings locales</h3>
+    <p><strong>Requisitos:</strong> el módulo 1, un entorno virtual y conexión a internet la primera vez para descargar el modelo (licencia Apache 2.0). No necesita API key.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea buscar.py con sentence-transformers y el modelo
+paraphrase-multilingual-MiniLM-L12-v2: indexa cuatro casos resueltos, busca los
+más parecidos con un umbral y arma el prompt de RAG sin llamar a ningún LLM.
+Prueba una consulta parecida, una en inglés y una sin relación.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li>Instala PyTorch para CPU (evita descargar las librerías de GPU): <code>python -m pip install torch --index-url https://download.pytorch.org/whl/cpu</code></li>
+      <li><code>python -m pip install sentence-transformers</code></li>
+      <li>Crea el archivo y ejecuta <code>python buscar.py</code></li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>buscar.py</code>:</p>
+    <pre><code>from sentence_transformers import SentenceTransformer
+
+MODELO = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+UMBRAL = 0.4  # por debajo, no hay un caso parecido; ajústalo con ejemplos
+
+CASOS = [
+    ("Me cobraron dos veces este mes", "Revisar el cargo duplicado y emitir el reembolso."),
+    ("Olvidé mi contraseña", "Enviar el enlace para restablecer la contraseña."),
+    ("La aplicación se cierra al abrir un archivo", "Pedir la versión y el archivo para reproducirlo."),
+    ("No encuentro la factura de marzo", "Indicar la sección de facturas de la cuenta."),
+]
+
+modelo = SentenceTransformer(MODELO)
+vectores = modelo.encode([texto for texto, _ in CASOS])
+print("Forma de los embeddings:", vectores.shape)
+
+
+def buscar(consulta: str, k: int = 2) -&gt; list[tuple[float, str, str]]:
+    puntajes = modelo.similarity(modelo.encode([consulta]), vectores)[0].tolist()
+    ordenados = sorted(zip(puntajes, CASOS), reverse=True)[:k]
+    return [(p, texto, solucion) for p, (texto, solucion) in ordenados if p &gt;= UMBRAL]
+
+
+def armar_prompt(consulta: str) -&gt; str:
+    """El paso "aumentar" de RAG: mete lo recuperado en el prompt."""
+    contexto = "\n".join(f"- {texto}: {solucion}" for _, texto, solucion in buscar(consulta))
+    return (
+        "Responde solo con el contexto. Si no basta, di que no lo sabes.\n"
+        f"Contexto:\n{contexto or '(sin casos parecidos)'}\n"
+        f"Ticket: {consulta}"
+    )
+
+
+for consulta in [
+    "Aparece un pago repetido en mi tarjeta",
+    "I forgot my password",
+    "¿Venden camisetas?",
+]:
+    print(f"\n{consulta}")
+    for puntaje, texto, _ in buscar(consulta):
+        print(f"  {puntaje:.2f}  {texto}")
+
+print("\n" + armar_prompt("Aparece un pago repetido en mi tarjeta"))</code></pre>
+    <p><strong>Resultado esperado</strong> (además, al final se imprime el prompt armado):</p>
+    <pre><code>Forma de los embeddings: (4, 384)
+
+Aparece un pago repetido en mi tarjeta
+  0.56  Me cobraron dos veces este mes
+
+I forgot my password
+  0.99  Olvidé mi contraseña
+
+¿Venden camisetas?</code></pre>
+    <p>La consulta en inglés encuentra el caso en español, y la de camisetas no devuelve nada gracias al umbral. El valor 0.4 solo está comprobado con estos ejemplos.</p>
+    <p><strong>Estado:</strong> ejecutado con Python 3.14.4, PyTorch 2.16.0 (CPU) y sentence-transformers 6.3.0.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>Explica RAG.</strong><br>Recupero los fragmentos relevantes para la pregunta y los incluyo en el prompt, para que el modelo responda con datos propios y actuales y pueda citarlos.</p>
+    <p><strong>¿Cómo evalúas un RAG?</strong><br>Por separado. Recuperación: si el documento correcto está entre los primeros resultados. Generación: si la respuesta se apoya en el contexto y contesta la pregunta.</p>
+    <p><strong>¿Qué haces si no hay contexto relevante?</strong><br>Aplico un umbral y respondo que no tengo la información, o derivo a una persona.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://sbert.net/examples/sentence_transformer/applications/semantic-search/README.html">Sentence Transformers: búsqueda semántica</a></li>
+      <li><a href="https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2">Ficha del modelo multilingüe</a></li>
+      <li><a href="https://github.com/pgvector/pgvector">pgvector</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
