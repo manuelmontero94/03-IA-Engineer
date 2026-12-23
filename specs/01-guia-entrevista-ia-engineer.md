@@ -1,6 +1,6 @@
 # SPEC 01 — Guía de preparación para entrevista de IA Engineer
 
-> **Status:** Draft
+> **Status:** Aprobada
 > **Depends on:** ninguno
 > **Date:** 2026-12-23
 > **Objective:** Crear una guía HTML en español que explique y haga practicar los conceptos del puesto de IA Engineer, y los una en un proyecto final.

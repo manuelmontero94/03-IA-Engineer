@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guía de entrevista: IA Engineer</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light dark; --borde: #8886; --suave: #8881; }
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 46rem; padding: 1rem; font: 1rem/1.6 system-ui, sans-serif; overflow-wrap: break-word; }
+    h1, h2, h3 { line-height: 1.25; }
+    section { border-top: 1px solid var(--borde); margin-top: 2rem; }
+    pre { overflow-x: auto; padding: .75rem; background: var(--suave); border: 1px solid var(--borde); border-radius: 6px; }
+    code { font-family: ui-monospace, monospace; font-size: .9em; }
+    .tabla { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid var(--borde); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+    th { background: var(--suave); }
+    .star { color: #b7791f; }
+    .pendiente { opacity: .7; font-style: italic; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Guía de preparación para una entrevista de IA Engineer</h1>
+  <p>Explica los conceptos del puesto, te hace practicarlos y los une en un proyecto final.</p>
+</header>
+
+<main>
+  <nav id="indice" aria-label="Índice">
+    <h2>Índice</h2>
+    <ul>
+      <li><a href="#introduccion">Introducción</a></li>
+      <li><a href="#requisitos">Requisitos del puesto</a></li>
+    </ul>
+    <ol>
+      <li><a href="#modulo-01">Python para quien viene de TypeScript</a></li>
+      <li><a href="#modulo-02">Machine learning: modelos, métricas y librerías</a></li>
+      <li><a href="#modulo-03">APIs REST y modelos como servicio</a></li>
+      <li><a href="#modulo-04">Docker y nociones de Kubernetes</a></li>
+      <li><a href="#modulo-05">SQL y NoSQL</a></li>
+      <li><a href="#modulo-06">LLMs, embeddings y RAG</a> <span class="star" title="Tema principal del puesto">★</span></li>
+      <li><a href="#modulo-07">Funciones de IA en producción</a> <span class="star" title="Tema principal del puesto">★</span></li>
+      <li><a href="#modulo-08">MLOps</a> <span class="star" title="Tema principal del puesto">★</span></li>
+      <li><a href="#modulo-09">ETL, data warehouses, Databricks y BI</a> <span class="star" title="Tema principal del puesto">★</span></li>
+      <li><a href="#modulo-10">Plataformas analíticas y de datos intensivos</a> <span class="star" title="Tema principal del puesto">★</span></li>
+      <li><a href="#modulo-11">Microservicios</a> <span class="star" title="Tema principal del puesto">★</span></li>
+      <li><a href="#modulo-12">CI/CD con GitHub Actions</a></li>
+      <li><a href="#modulo-13">Nube, seguridad, observabilidad y React</a></li>
+    </ol>
+    <ul>
+      <li><a href="#proyecto">Proyecto final: plataforma de tickets de soporte</a></li>
+      <li><a href="#plan">Plan de estudio de 7 días</a></li>
+      <li><a href="#entrevista">La entrevista</a></li>
+      <li><a href="#glosario">Glosario</a></li>
+    </ul>
+  </nav>
+
+  <section id="introduccion">
+    <h2>Introducción</h2>
+    <p>Esta guía está pensada para alguien que programa en TypeScript y se prepara en cerca de una semana. No asume que sepas Python ni machine learning.</p>
+    <p>Los módulos marcados con <span class="star">★</span> son los temas principales del puesto. Si te falta tiempo, empieza por ellos.</p>
+    <p>Cada módulo sigue el mismo orden:</p>
+    <ol>
+      <li>Qué es, en palabras simples.</li>
+      <li>Ejemplo de la vida real.</li>
+      <li>Cómo funciona técnicamente.</li>
+      <li>Errores y confusiones comunes.</li>
+      <li>Práctica: requisitos, prompt para Claude Code, pasos, código y resultado esperado.</li>
+      <li>Preguntas de entrevista con respuesta modelo.</li>
+      <li>Fuentes oficiales.</li>
+    </ol>
+    <p>Todas las prácticas y el proyecto final usan el mismo ejemplo, un ticket de soporte:</p>
+    <pre><code>type Ticket = {
+  id: string;
+  subject: string;
+  body: string;
+  category: "billing" | "technical" | "account" | "other";
+  createdAt: string; // ISO 8601
+};</code></pre>
+    <p>Ninguna práctica obligatoria requiere pagar ni tener una API key.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="requisitos">
+    <h2>Requisitos del puesto</h2>
+    <p>Esta tabla se derivó del plan de la guía, no del texto de la oferta de trabajo. Compárala con la oferta y anota lo que falte.</p>
+    <div class="tabla">
+      <table>
+        <thead><tr><th scope="col">Requisito</th><th scope="col">Dónde se estudia</th></tr></thead>
+        <tbody>
+        <tr><td>Python sólido</td><td><a href="#modulo-01">Módulo 1</a></td></tr>
+        <tr><td>TypeScript</td><td><a href="#modulo-01">Módulo 1</a>, <a href="#modulo-03">Módulo 3</a>, <a href="#modulo-11">Módulo 11</a>, <a href="#modulo-13">Módulo 13</a></td></tr>
+        <tr><td>Machine learning: clasificación, detección de anomalías, recomendación y métricas</td><td><a href="#modulo-02">Módulo 2</a></td></tr>
+        <tr><td>scikit-learn, PyTorch o TensorFlow, y cuándo usar cada uno</td><td><a href="#modulo-02">Módulo 2</a></td></tr>
+        <tr><td>APIs REST y modelos como servicio</td><td><a href="#modulo-03">Módulo 3</a></td></tr>
+        <tr><td>Docker</td><td><a href="#modulo-04">Módulo 4</a></td></tr>
+        <tr><td>Kubernetes (un plus)</td><td><a href="#modulo-04">Módulo 4</a></td></tr>
+        <tr><td>Bases de datos SQL y NoSQL</td><td><a href="#modulo-05">Módulo 5</a></td></tr>
+        <tr><td>LLMs, embeddings y RAG</td><td><a href="#modulo-06">Módulo 6</a></td></tr>
+        <tr><td>Funciones de IA en producción: evaluación, fallback, costo y latencia</td><td><a href="#modulo-07">Módulo 7</a></td></tr>
+        <tr><td>Seguridad en funciones de IA: prompt injection</td><td><a href="#modulo-07">Módulo 7</a>, <a href="#modulo-13">Módulo 13</a></td></tr>
+        <tr><td>MLOps: ciclo de vida, versionado, monitoreo y drift</td><td><a href="#modulo-08">Módulo 8</a></td></tr>
+        <tr><td>ETL y data warehouses</td><td><a href="#modulo-09">Módulo 9</a></td></tr>
+        <tr><td>Databricks</td><td><a href="#modulo-09">Módulo 9</a></td></tr>
+        <tr><td>BI (inteligencia de negocio)</td><td><a href="#modulo-09">Módulo 9</a></td></tr>
+        <tr><td>Plataformas analíticas y de datos intensivos</td><td><a href="#modulo-10">Módulo 10</a></td></tr>
+        <tr><td>Microservicios</td><td><a href="#modulo-11">Módulo 11</a></td></tr>
+        <tr><td>CI/CD</td><td><a href="#modulo-12">Módulo 12</a></td></tr>
+        <tr><td>Nube</td><td><a href="#modulo-13">Módulo 13</a></td></tr>
+        <tr><td>Seguridad y observabilidad</td><td><a href="#modulo-13">Módulo 13</a></td></tr>
+        <tr><td>React para funciones de IA</td><td><a href="#modulo-13">Módulo 13</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>El puesto también pide inglés fluido. No tiene módulo: practica en inglés las respuestas de entrevista.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-01">
+    <h2>Módulo 1. Python para quien viene de TypeScript</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-02">
+    <h2>Módulo 2. Machine learning: modelos, métricas y librerías</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-03">
+    <h2>Módulo 3. APIs REST y modelos como servicio</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-04">
+    <h2>Módulo 4. Docker y nociones de Kubernetes</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-05">
+    <h2>Módulo 5. SQL y NoSQL</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-06">
+    <h2>Módulo 6. LLMs, embeddings y RAG <span class="star" title="Tema principal del puesto">★</span></h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-07">
+    <h2>Módulo 7. Funciones de IA en producción <span class="star" title="Tema principal del puesto">★</span></h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-08">
+    <h2>Módulo 8. MLOps <span class="star" title="Tema principal del puesto">★</span></h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-09">
+    <h2>Módulo 9. ETL, data warehouses, Databricks y BI <span class="star" title="Tema principal del puesto">★</span></h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-10">
+    <h2>Módulo 10. Plataformas analíticas y de datos intensivos <span class="star" title="Tema principal del puesto">★</span></h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-11">
+    <h2>Módulo 11. Microservicios <span class="star" title="Tema principal del puesto">★</span></h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-12">
+    <h2>Módulo 12. CI/CD con GitHub Actions</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="modulo-13">
+    <h2>Módulo 13. Nube, seguridad, observabilidad y React</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="proyecto">
+    <h2>Proyecto final: plataforma de tickets de soporte</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="plan">
+    <h2>Plan de estudio de 7 días</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="entrevista">
+    <h2>La entrevista</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+
+  <section id="glosario">
+    <h2>Glosario</h2>
+    <p class="pendiente">Contenido pendiente.</p>
+    <p><a href="#indice">Volver al índice</a></p>
+  </section>
+</main>
+</body>
+</html>
