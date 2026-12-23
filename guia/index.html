@@ -18,7 +18,6 @@
     th, td { border: 1px solid var(--borde); padding: .4rem .6rem; text-align: left; vertical-align: top; }
     th { background: var(--suave); }
     .star { color: #b7791f; }
-    .pendiente { opacity: .7; font-style: italic; }
   </style>
 </head>
 <body>
@@ -51,7 +50,17 @@
       <li><a href="#modulo-13">Nube, seguridad, observabilidad y React</a></li>
     </ol>
     <ul>
-      <li><a href="#proyecto">Proyecto final: plataforma de tickets de soporte</a></li>
+      <li><a href="#proyecto">Proyecto final: plataforma de tickets de soporte</a>
+        <ul>
+          <li><a href="#etapa-1">1. Base de datos y ETL</a></li>
+          <li><a href="#etapa-2">2. Clasificador versionado</a></li>
+          <li><a href="#etapa-3">3. Casos similares</a></li>
+          <li><a href="#etapa-4">4. Sugerencia de respuesta</a></li>
+          <li><a href="#etapa-5">5. Picos anómalos y drift</a></li>
+          <li><a href="#etapa-6">6. API en Node y vista en React</a></li>
+          <li><a href="#etapa-7">7. Docker Compose y CI</a></li>
+        </ul>
+      </li>
       <li><a href="#plan">Plan de estudio de 7 días</a></li>
       <li><a href="#entrevista">La entrevista</a></li>
       <li><a href="#glosario">Glosario</a></li>
@@ -877,7 +886,7 @@ SELECT texto, 1 - (embedding &lt;=&gt; $1) AS similitud
 FROM casos
 ORDER BY embedding &lt;=&gt; $1
 LIMIT 3;</code></pre>
-    <p>Este SQL es ilustrativo y no se ejecutó; se usará en el proyecto final.</p>
+    <p>Este SQL es ilustrativo; la <a href="#etapa-3">etapa 3 del proyecto final</a> tiene una versión que sí se ejecutó.</p>
     <p><strong>RAG o fine-tuning:</strong> RAG aporta datos actuales y propios sin reentrenar. El fine-tuning ajusta el comportamiento o el formato del modelo.</p>
 
     <h3>4. Errores y confusiones comunes</h3>
@@ -1532,43 +1541,1458 @@ Parquet particionado        2.4 ms</code></pre>
 
   <section id="modulo-11">
     <h2>Módulo 11. Microservicios <span class="star" title="Tema principal del puesto">★</span></h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>Una arquitectura de <strong>microservicios</strong> divide una aplicación en servicios pequeños e independientes. Cada uno hace una tarea del negocio, se despliega por separado y habla con los demás por la red.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>La API de tickets está en Node y el clasificador en Python. Si el clasificador se cae, el usuario debe poder seguir creando tickets; alguien los clasificará después.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <ul>
+      <li><strong>Ventajas:</strong> despliegue y escalado independientes, aislamiento de fallos, libertad de tecnología.</li>
+      <li><strong>Costos:</strong> latencia de red, más operación, pruebas más difíciles y datos repartidos (a menudo con consistencia eventual).</li>
+      <li><strong>Timeout:</strong> no esperar sin límite.</li>
+      <li><strong>Reintentos:</strong> solo para fallos pasajeros (red, 503), pocos, con espera creciente (<em>backoff</em>) y algo de azar.</li>
+      <li><strong>Idempotencia:</strong> repetir la operación tiene el mismo efecto que hacerla una vez. Sin ella, reintentar un cobro puede cobrar dos veces.</li>
+      <li><strong>Circuit breaker:</strong> tras muchos fallos, deja de llamar un rato.</li>
+      <li><strong>Health checks:</strong> <em>liveness</em> dice si hay que reiniciar el proceso; <em>readiness</em> dice si puede recibir tráfico.</li>
+    </ul>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Empezar con diez servicios cuando un monolito bien ordenado basta.</li>
+      <li>Reintentar en cada capa: tres capas con tres intentos son 27 llamadas.</li>
+      <li>Reintentar errores 4xx: fallarán igual.</li>
+      <li>Poner en la liveness una dependencia externa: si cae, se reinician todos los procesos sin motivo.</li>
+      <li>Compartir una misma base de datos entre servicios y acoplarlos por las tablas.</li>
+    </ul>
+
+    <h3>5. Práctica: conectar Node con el servicio de ML</h3>
+    <p><strong>Requisitos:</strong> la API del módulo 3, Node 26 y npm.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea en api/ un servicio Node con TypeScript y sin framework: POST /tickets llama a
+POST /predict del servicio de Python con timeout, reintentos con backoff solo para
+502, 503, 504 y errores de red, y fallback. Añade GET /health y GET /ready y
+pruebas con node:test usando un servidor de ML falso.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li>En <code>api/</code>, crea <code>package.json</code> y ejecuta <code>npm install -D typescript@7 oxlint @types/node</code></li>
+      <li>Crea los demás archivos.</li>
+      <li><code>npm test</code>, <code>npm run lint</code> y <code>npm run build</code></li>
+      <li>Terminal 1, en la carpeta del módulo 3: <code>fastapi dev main.py</code></li>
+      <li>Terminal 2, en <code>api/</code>: <code>npm start</code></li>
+      <li>Terminal 3: <code>curl -X POST http://127.0.0.1:3000/tickets -d '{"body":"Me cobraron dos veces este mes"}'</code></li>
+      <li>Detén el servicio de Python y repite el <code>curl</code>.</li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>api/package.json</code>:</p>
+    <pre><code>{
+  "name": "api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node main.ts",
+    "lint": "oxlint",
+    "test": "node --test",
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2"
+  }
+}</code></pre>
+    <p>Archivo <code>api/tsconfig.json</code>:</p>
+    <pre><code>{
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "strict": true,
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist",
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["*.ts"],
+  "exclude": ["*.test.ts"]
+}</code></pre>
+    <p>Archivo <code>api/.gitignore</code>:</p>
+    <pre><code>node_modules/
+dist/</code></pre>
+    <p>Archivo <code>api/servicio.ts</code>:</p>
+    <pre><code>export type Prediccion = {
+  category: "billing" | "technical" | "account" | "other";
+  confidence: number;
+  source: "model" | "fallback";
+};
+
+export type Opciones = {
+  url: string;
+  timeoutMs?: number;
+  reintentos?: number;
+  esperaMs?: number;
+};
+
+const FALLBACK: Prediccion = { category: "other", confidence: 0, source: "fallback" };
+const CATEGORIAS = ["billing", "technical", "account", "other"];
+const PASAJEROS = [502, 503, 504];
+
+const esperar = (ms: number) =&gt; new Promise&lt;void&gt;((listo) =&gt; setTimeout(listo, ms));
+
+function esValida(d: unknown): d is Omit&lt;Prediccion, "source"&gt; {
+  const p = d as Partial&lt;Prediccion&gt; | null;
+  return CATEGORIAS.includes(p?.category ?? "") &amp;&amp; typeof p?.confidence === "number";
+}
+
+// /predict solo lee, así que repetir la llamada es seguro (idempotente).
+export async function clasificar(body: string, opciones: Opciones): Promise&lt;Prediccion&gt; {
+  const { url, timeoutMs = 1000, reintentos = 2, esperaMs = 100 } = opciones;
+
+  for (let intento = 0; intento &lt;= reintentos; intento++) {
+    try {
+      const respuesta = await fetch(`${url}/predict`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (respuesta.ok) {
+        const datos: unknown = await respuesta.json();
+        if (!esValida(datos)) break;
+        return { category: datos.category, confidence: datos.confidence, source: "model" };
+      }
+      if (!PASAJEROS.includes(respuesta.status)) break; // p. ej. 422: no reintentar
+    } catch {
+      // red caída o timeout: se puede reintentar
+    }
+    // espera creciente con algo de azar, para no golpear todos a la vez
+    if (intento &lt; reintentos) await esperar(esperaMs * 2 ** intento * (0.5 + Math.random()));
+  }
+  console.warn("clasificador no disponible: se usa fallback");
+  return FALLBACK;
+}</code></pre>
+    <p>Archivo <code>api/servidor.ts</code>:</p>
+    <pre><code>import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { clasificar } from "./servicio.ts";
+
+function responder(res: ServerResponse, estado: number, datos: unknown) {
+  res.writeHead(estado, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(datos));
+}
+
+async function manejar(req: IncomingMessage, res: ServerResponse, mlUrl: string) {
+  // ¿el proceso está vivo?
+  if (req.method === "GET" &amp;&amp; req.url === "/health") {
+    return responder(res, 200, { status: "ok" });
+  }
+  // ¿puede atender? depende del servicio de ML
+  if (req.method === "GET" &amp;&amp; req.url === "/ready") {
+    const ml = await fetch(`${mlUrl}/health`, { signal: AbortSignal.timeout(500) })
+      .then((r) =&gt; r.ok)
+      .catch(() =&gt; false);
+    return responder(res, ml ? 200 : 503, { ml });
+  }
+  if (req.method === "POST" &amp;&amp; req.url === "/tickets") {
+    let texto = "";
+    req.setEncoding("utf8");
+    for await (const trozo of req) {
+      texto += trozo;
+      if (texto.length &gt; 10_000) return responder(res, 413, { error: "demasiado grande" });
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(texto).body;
+    } catch {
+      return responder(res, 400, { error: "JSON inválido" });
+    }
+    if (typeof body !== "string" || !body.trim() || body.length &gt; 5000) {
+      return responder(res, 400, { error: "body es obligatorio (máximo 5000)" });
+    }
+    return responder(res, 200, await clasificar(body, { url: mlUrl }));
+  }
+  responder(res, 404, { error: "no encontrado" });
+}
+
+export function crearServidor(mlUrl: string) {
+  return createServer((req, res) =&gt; {
+    manejar(req, res, mlUrl).catch((error) =&gt; {
+      console.error(error);
+      if (!res.headersSent) responder(res, 500, { error: "error interno" });
+    });
+  });
+}</code></pre>
+    <p>Archivo <code>api/main.ts</code>:</p>
+    <pre><code>import { crearServidor } from "./servidor.ts";
+
+const mlUrl = process.env.ML_URL ?? "http://127.0.0.1:8000";
+const puerto = Number(process.env.PORT ?? 3000);
+
+crearServidor(mlUrl).listen(puerto, "127.0.0.1", () =&gt; {
+  console.log(`API en http://127.0.0.1:${puerto}`);
+});</code></pre>
+    <p>Archivo <code>api/servicio.test.ts</code>:</p>
+    <pre><code>import assert from "node:assert/strict";
+import { createServer, type RequestListener, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, type TestContext } from "node:test";
+import { clasificar } from "./servicio.ts";
+import { crearServidor } from "./servidor.ts";
+
+// Levanta un servidor en un puerto libre y lo cierra al terminar la prueba.
+async function escuchar(t: TestContext, servidor: Server) {
+  await new Promise&lt;void&gt;((listo) =&gt; servidor.listen(0, "127.0.0.1", listo));
+  t.after(() =&gt; {
+    servidor.closeAllConnections();
+    servidor.close();
+  });
+  return `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
+}
+
+const mlFalso = (t: TestContext, manejar: RequestListener) =&gt;
+  escuchar(t, createServer(manejar));
+
+const BUENA = JSON.stringify({ category: "billing", confidence: 0.9 });
+
+test("usa la predicción del modelo", async (t) =&gt; {
+  const url = await mlFalso(t, (_req, res) =&gt; res.end(BUENA));
+  assert.equal((await clasificar("cobro", { url })).source, "model");
+});
+
+test("reintenta un 503 y luego acierta", async (t) =&gt; {
+  let llamadas = 0;
+  const url = await mlFalso(t, (_req, res) =&gt; {
+    res.statusCode = ++llamadas === 1 ? 503 : 200;
+    res.end(BUENA);
+  });
+  const resultado = await clasificar("cobro", { url, esperaMs: 1 });
+  assert.equal(resultado.category, "billing");
+  assert.equal(llamadas, 2);
+});
+
+test("con timeout devuelve el fallback", async (t) =&gt; {
+  const url = await mlFalso(t, () =&gt; {}); // nunca responde
+  const resultado = await clasificar("cobro", { url, timeoutMs: 50, esperaMs: 1 });
+  assert.equal(resultado.source, "fallback");
+});
+
+test("no reintenta un 422", async (t) =&gt; {
+  let llamadas = 0;
+  const url = await mlFalso(t, (_req, res) =&gt; {
+    llamadas++;
+    res.statusCode = 422;
+    res.end();
+  });
+  await clasificar("cobro", { url });
+  assert.equal(llamadas, 1);
+});
+
+test("la API rechaza un body vacío y avisa si ML está caído", async (t) =&gt; {
+  const api = await escuchar(t, crearServidor("http://127.0.0.1:1"));
+  const vacio = await fetch(`${api}/tickets`, { method: "POST", body: '{"body":""}' });
+  assert.equal(vacio.status, 400);
+  assert.equal((await fetch(`${api}/health`)).status, 200);
+  assert.equal((await fetch(`${api}/ready`)).status, 503);
+});</code></pre>
+    <p><strong>Resultado esperado:</strong> 5 pruebas en verde. Con ML activo:</p>
+    <pre><code>{"category":"billing","confidence":0.42,"source":"model"}</code></pre>
+    <p>Con ML detenido, la API responde igual de bien con el fallback, y <code>/ready</code> devuelve 503:</p>
+    <pre><code>{"category":"other","confidence":0,"source":"fallback"}</code></pre>
+    <p><strong>Estado:</strong> ejecutado con Node 26.14.0 y TypeScript 7.1.2; pruebas, lint, build y las dos llamadas funcionaron. No incluye circuit breaker.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Cuándo usarías microservicios?</strong><br>Cuando hay partes que escalan o se despliegan a distinto ritmo, o equipos separados. Si no, prefiero un monolito modular. Separar el modelo en Python es un caso razonable.</p>
+    <p><strong>¿Qué haces si un servicio del que dependes va lento?</strong><br>Timeout, reintentos limitados si la operación es idempotente, circuit breaker y una respuesta degradada.</p>
+    <p><strong>¿Liveness o readiness?</strong><br>Liveness fallida reinicia el contenedor. Readiness fallida le quita el tráfico sin reiniciarlo.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/microservices">Microsoft: microservicios</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/retry">Microsoft: patrón de reintentos</a></li>
+      <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/probes/">Kubernetes: probes</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="modulo-12">
     <h2>Módulo 12. CI/CD con GitHub Actions</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p><strong>CI</strong> (integración continua) comprueba cada cambio de forma automática. <strong>CD</strong> (entrega o despliegue continuo) lo deja listo para publicar, o lo publica. <strong>GitHub Actions</strong> ejecuta estas tareas desde tu repositorio.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Alguien cambia la validación de la API y rompe una prueba. El pull request aparece en rojo antes de que el cambio llegue a producción.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <ul>
+      <li>Un <strong>workflow</strong> es un archivo YAML en <code>.github/workflows/</code>.</li>
+      <li>Se dispara con <strong>eventos</strong> (<code>push</code>, <code>pull_request</code>).</li>
+      <li>Tiene <strong>jobs</strong>, que corren en paralelo salvo que declares dependencias.</li>
+      <li>Cada job tiene <strong>steps</strong>: comandos (<code>run</code>) o acciones reutilizables (<code>uses</code>).</li>
+      <li>Los <strong>secrets</strong> se guardan en la configuración de GitHub, no en el archivo.</li>
+    </ul>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Escribir claves en el YAML o imprimirlas en los logs.</li>
+      <li>Dar al token más permisos de los necesarios.</li>
+      <li>Usar acciones de terceros sin fijar su versión. Un commit completo es lo más seguro.</li>
+      <li>Usar <code>npm install</code> en CI en vez de <code>npm ci</code>.</li>
+      <li>Aceptar un workflow generado por IA sin leerlo.</li>
+    </ul>
+
+    <h3>5. Práctica: lint, pruebas y build en cada cambio</h3>
+    <p><strong>Requisitos:</strong> las carpetas de los módulos 3, 4 y 11, y una cuenta gratuita de GitHub. Los repositorios privados tienen una cuota de minutos; revisa la de tu plan.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea .github/workflows/ci.yml con un job para ml/ (ruff, entrenar, pytest y
+docker build) y otro para api/ (npm ci, lint, test y build). Permisos de solo
+lectura y acciones fijadas a un commit. Antes de terminar, ejecuta en local los
+mismos comandos y explícame cada línea.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li>Ordena las carpetas así:</li>
+    </ol>
+    <pre><code>proyecto/
+├── .github/workflows/ci.yml
+├── ml/     módulo 3, más Dockerfile y .dockerignore del módulo 4
+└── api/    módulo 11, con package-lock.json</code></pre>
+    <ol start="2">
+      <li>Crea el workflow.</li>
+      <li>Añade un <code>.gitignore</code> para <code>.venv/</code>, <code>__pycache__/</code> y <code>*.joblib</code>.</li>
+      <li>Ejecuta en local los comandos de cada job.</li>
+      <li>Sube el repositorio a GitHub y mira la pestaña <em>Actions</em>.</li>
+      <li>Rompe una prueba a propósito y comprueba que el workflow falla.</li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>.github/workflows/ci.yml</code>:</p>
+    <pre><code>name: CI
+on: [push, pull_request]
+
+# El token del workflow solo puede leer el código.
+permissions:
+  contents: read
+
+jobs:
+  ml:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      # Las acciones van fijadas a un commit; el comentario indica la versión.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r requirements.txt ruff==0.17.8
+      - run: ruff check .
+      - run: python entrenar.py
+      - run: python -m pytest -q
+      - run: docker build -t clasificador .
+
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build</code></pre>
+    <p><strong>Resultado esperado:</strong> los jobs <code>ml</code> y <code>api</code> en verde.</p>
+    <p><strong>Estado:</strong> actionlint 1.7.12 no encontró errores y los comandos de ruff, pytest, npm ci, lint, pruebas y build pasaron en local. <strong>El workflow no se ejecutó en GitHub</strong> y el paso <code>docker build</code> no se probó.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Qué pondrías en un pipeline de un servicio de ML?</strong><br>Lint, pruebas unitarias, pruebas de la API, una evaluación del modelo con un mínimo de calidad, build de la imagen y despliegue gradual.</p>
+    <p><strong>¿Entrega continua o despliegue continuo?</strong><br>En la entrega, cada cambio queda listo y alguien aprueba la publicación. En el despliegue continuo se publica solo.</p>
+    <p><strong>¿Cómo usas IA para escribir pipelines?</strong><br>Le pido un borrador, reviso permisos, versiones y comandos, lo ejecuto y compruebo que falla cuando debe.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs">GitHub: CI con Node.js</a></li>
+      <li><a href="https://docs.github.com/en/actions/tutorials/build-and-test-code/python">GitHub: CI con Python</a></li>
+      <li><a href="https://docs.github.com/en/actions/reference/security/secure-use">GitHub: uso seguro</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="modulo-13">
     <h2>Módulo 13. Nube, seguridad, observabilidad y React</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>La <strong>nube</strong> es alquilar cómputo y servicios. La <strong>seguridad</strong> protege datos y accesos. La <strong>observabilidad</strong> permite saber qué pasa dentro de un sistema en marcha. <strong>React</strong> construye la interfaz donde la persona usa la función de IA.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Un agente escribe un ticket y pulsa «Clasificar». Ve que está cargando, después la categoría, o un aviso de que debe revisarlo una persona. Si algo falla, el equipo lo ve en sus métricas antes de que se quejen.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <h4>Nube</h4>
+    <ul>
+      <li><strong>IaaS</strong> (máquinas virtuales), <strong>PaaS</strong> o contenedores gestionados (subes la aplicación) y <strong>serverless</strong> (ejecutas código sin administrar servidores).</li>
+      <li><strong>Responsabilidad compartida:</strong> el proveedor protege la infraestructura <em>de</em> la nube; tú, lo que pones <em>en</em> ella: datos, permisos y configuración. El reparto depende del servicio.</li>
+    </ul>
+    <h4>Seguridad</h4>
+    <ul>
+      <li>Autenticación (quién eres) y autorización (qué puedes hacer).</li>
+      <li>Mínimo privilegio, secretos fuera del código, HTTPS y validación de entradas.</li>
+      <li><a href="https://top10.owasp.org/2025/">OWASP Top 10:2025</a> empieza por el control de acceso roto e incluye inyección y fallos de la cadena de suministro.</li>
+    </ul>
+    <h4>Observabilidad</h4>
+    <ul>
+      <li><strong>Logs:</strong> mensajes con fecha. <strong>Métricas:</strong> números agregados, como la tasa de error. <strong>Trazas:</strong> el recorrido de una petición entre servicios.</li>
+      <li><strong>SLI:</strong> una medida de lo que vive el usuario. <strong>SLO:</strong> el objetivo que fijas sobre ella.</li>
+      <li>En IA vigila además latencia del modelo, costo, tasa de fallback y confianza.</li>
+    </ul>
+    <h4>React para funciones de IA</h4>
+    <p>Describe cada estado visible (inicial, cargando, error, resultado) y deja que React actualice la pantalla. Una respuesta de IA necesita además un estado de <strong>confianza baja</strong>.</p>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Poner claves de API en el código del navegador: cualquiera puede leerlas.</li>
+      <li>Creer que el proveedor de nube se encarga de toda la seguridad.</li>
+      <li>Varios booleanos (<code>cargando</code>, <code>error</code>) que pueden contradecirse.</li>
+      <li>Mostrar la sugerencia de la IA como si fuera segura.</li>
+      <li>Guardar en logs el texto completo de los tickets, con datos personales.</li>
+    </ul>
+
+    <h3>5. Práctica: vista React con carga, error y confianza baja</h3>
+    <p><strong>Requisitos:</strong> módulos 3 y 11, y Node 20.19 o superior.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>En un proyecto Vite con React y TypeScript, crea un componente Clasificador con
+estados inicial, cargando, error y listo, y un aviso de revisión humana si la
+confianza es menor que 0.5 o la respuesta es un fallback. Añade pruebas con
+Vitest y Testing Library, y un proxy de /api hacia el puerto 3000.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li><code>npm create vite@latest web -- --template react-ts</code></li>
+      <li><code>cd web</code> y <code>npm install</code></li>
+      <li><code>npm install -D vitest jsdom @testing-library/react @testing-library/dom</code></li>
+      <li>Crea o sustituye los archivos de abajo.</li>
+      <li><code>npx vitest run</code>, <code>npm run lint</code> y <code>npm run build</code></li>
+      <li>Con el servicio de Python y la API de Node activos, <code>npm run dev</code> y abre <code>http://localhost:5173</code></li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>src/Clasificador.tsx</code>:</p>
+    <pre><code>import { useState } from 'react'
+
+type Prediccion = {
+  category: string
+  confidence: number
+  source: 'model' | 'fallback'
+}
+
+// Un solo estado evita combinaciones imposibles (cargando y con error a la vez).
+type Estado =
+  | { tipo: 'inicial' }
+  | { tipo: 'cargando' }
+  | { tipo: 'error' }
+  | { tipo: 'listo'; prediccion: Prediccion }
+
+const UMBRAL = 0.5
+
+export function Clasificador() {
+  const [texto, setTexto] = useState('')
+  const [estado, setEstado] = useState&lt;Estado&gt;({ tipo: 'inicial' })
+
+  async function clasificar() {
+    setEstado({ tipo: 'cargando' })
+    try {
+      const respuesta = await fetch('/api/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: texto }),
+        signal: AbortSignal.timeout(5000),
+      })
+      if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`)
+      const prediccion = (await respuesta.json()) as Prediccion
+      setEstado({ tipo: 'listo', prediccion })
+    } catch {
+      setEstado({ tipo: 'error' })
+    }
+  }
+
+  const dudosa =
+    estado.tipo === 'listo' &amp;&amp;
+    (estado.prediccion.source === 'fallback' || estado.prediccion.confidence &lt; UMBRAL)
+
+  return (
+    &lt;form
+      onSubmit={(evento) =&gt; {
+        evento.preventDefault()
+        void clasificar()
+      }}
+    &gt;
+      &lt;label htmlFor="ticket"&gt;Texto del ticket&lt;/label&gt;
+      &lt;textarea
+        id="ticket"
+        value={texto}
+        required
+        maxLength={5000}
+        onChange={(evento) =&gt; {
+          setTexto(evento.target.value)
+          setEstado({ tipo: 'inicial' }) // no mostrar un resultado de otro texto
+        }}
+      /&gt;
+      &lt;button disabled={estado.tipo === 'cargando' || !texto.trim()}&gt;Clasificar&lt;/button&gt;
+
+      &lt;div aria-live="polite"&gt;
+        {estado.tipo === 'cargando' &amp;&amp; &lt;p&gt;Clasificando…&lt;/p&gt;}
+        {estado.tipo === 'error' &amp;&amp; &lt;p&gt;No se pudo clasificar. Inténtalo de nuevo.&lt;/p&gt;}
+        {estado.tipo === 'listo' &amp;&amp; !dudosa &amp;&amp; (
+          &lt;p&gt;Categoría: {estado.prediccion.category}&lt;/p&gt;
+        )}
+        {estado.tipo === 'listo' &amp;&amp; dudosa &amp;&amp; (
+          &lt;p&gt;Confianza baja: requiere revisión humana.&lt;/p&gt;
+        )}
+      &lt;/div&gt;
+    &lt;/form&gt;
+  )
+}</code></pre>
+    <p>Archivo <code>src/Clasificador.test.tsx</code>:</p>
+    <pre><code>// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { Clasificador } from './Clasificador'
+
+afterEach(() =&gt; {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function enviar(respuesta: () =&gt; Promise&lt;Response&gt;) {
+  vi.stubGlobal('fetch', vi.fn(respuesta))
+  render(&lt;Clasificador /&gt;)
+  fireEvent.change(screen.getByLabelText('Texto del ticket'), {
+    target: { value: 'Me cobraron dos veces' },
+  })
+  fireEvent.click(screen.getByRole('button'))
+}
+
+const json = (datos: unknown) =&gt; () =&gt; Promise.resolve(Response.json(datos))
+
+test('muestra carga mientras espera', () =&gt; {
+  enviar(() =&gt; new Promise(() =&gt; {}))
+  expect(screen.getByText('Clasificando…')).toBeTruthy()
+})
+
+test('muestra la categoría si hay confianza', async () =&gt; {
+  enviar(json({ category: 'billing', confidence: 0.9, source: 'model' }))
+  expect(await screen.findByText('Categoría: billing')).toBeTruthy()
+})
+
+test('pide revisión con confianza baja', async () =&gt; {
+  enviar(json({ category: 'billing', confidence: 0.42, source: 'model' }))
+  expect(await screen.findByText(/revisión humana/)).toBeTruthy()
+})
+
+test('muestra un error si la API falla', async () =&gt; {
+  enviar(() =&gt; Promise.resolve(new Response('', { status: 500 })))
+  expect(await screen.findByText(/No se pudo clasificar/)).toBeTruthy()
+})</code></pre>
+    <p>Archivo <code>src/App.tsx</code>:</p>
+    <pre><code>import { Clasificador } from './Clasificador'
+
+export default function App() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Clasificador de tickets&lt;/h1&gt;
+      &lt;Clasificador /&gt;
+    &lt;/main&gt;
+  )
+}</code></pre>
+    <p>Archivo <code>vite.config.ts</code>:</p>
+    <pre><code>import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    // El navegador llama a /api y Vite reenvía a Node: no hace falta CORS.
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:3000',
+        rewrite: (ruta) =&gt; ruta.replace(/^\/api/, ''),
+      },
+    },
+  },
+})</code></pre>
+    <p><strong>Resultado esperado:</strong> 4 pruebas en verde. Con «Me cobraron dos veces este mes» la pantalla pide revisión humana, porque la confianza del modelo de ejemplo es 0.42.</p>
+    <p><strong>Estado:</strong> ejecutado con React 19.3.1, Vite 8.4.5 y Vitest 5.1.2; pruebas, lint y build pasaron, la página se cargó en Chrome sin ventana y una petición a través del proxy llegó al modelo. Los estados se probaron en jsdom; <strong>no se probaron a mano en el navegador</strong>.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Cómo muestras un resultado de IA al usuario?</strong><br>Con estados claros de carga y error, avisando cuando la confianza es baja y dejando que la persona corrija.</p>
+    <p><strong>Un usuario dice que la función va mal, ¿por dónde empiezas?</strong><br>Miro las métricas para ver el alcance, sigo la traza de una petición y reviso sus logs.</p>
+    <p><strong>¿Dónde guardas los secretos?</strong><br>En el gestor de secretos o las variables protegidas de la plataforma, nunca en el repositorio ni en el navegador.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://aws.amazon.com/compliance/shared-responsibility-model/">AWS: responsabilidad compartida</a></li>
+      <li><a href="https://top10.owasp.org/2025/">OWASP Top 10:2025</a></li>
+      <li><a href="https://opentelemetry.io/docs/concepts/observability-primer/">OpenTelemetry: observabilidad</a></li>
+      <li><a href="https://react.dev/learn/reacting-to-input-with-state">React: reaccionar con estado</a></li>
+      <li><a href="https://vite.dev/config/server-options">Vite: opciones del servidor</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="proyecto">
     <h2>Proyecto final: plataforma de tickets de soporte</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <p>Vas a construir una plataforma que recibe tickets de soporte, los clasifica, detecta picos, busca casos parecidos y propone una respuesta que una persona revisa. Se construye en 7 etapas. La guía trae el <strong>código clave</strong>, no el proyecto completo: lo que falta lo generas con los prompts y lo revisas tú.</p>
+    <pre><code>React (web/) ──&gt; API Node (api/) ──&gt; FastAPI (ml/) ──&gt; PostgreSQL + pgvector
+
+CSV ──&gt; ETL (ml/etl.py) ──────────────────────────&gt; PostgreSQL
+MLflow ──&gt; versión champion ──&gt; ml/modelo.joblib</code></pre>
+    <p><strong>Antes de empezar:</strong> haz los módulos, sobre todo 1, 3 y 6. Usa una carpeta y un repositorio nuevos, un solo entorno virtual para <code>ml/</code> y datos inventados, nunca datos de clientes. Instala Docker con la <a href="#instalar-docker">guía</a>.</p>
+    <p><strong>Cómo se probó:</strong> se armó el proyecto en una carpeta temporal, con archivos auxiliares que aquí no se muestran (<code>main.py</code> y las pruebas). Como no había Docker, la base de datos fue PGlite 0.6.4 (PostgreSQL 19 en WebAssembly, con pgvector), con las sentencias preparadas de <code>psycopg</code> desactivadas solo para la prueba. <strong>Ningún contenedor se construyó ni se ejecutó.</strong></p>
+
+    <h3>Qué módulo se usa en cada etapa</h3>
+    <div class="tabla"><table>
+      <thead><tr><th>Módulo</th><th>Etapas</th><th>Lo que no se usa, y por qué</th></tr></thead>
+      <tbody>
+        <tr><td><a href="#modulo-01">1</a> Python</td><td>1</td><td></td></tr>
+        <tr><td><a href="#modulo-02">2</a> Machine learning</td><td>2, 5</td><td>PyTorch y TensorFlow no se programan: scikit-learn basta. La recomendación se limita a sugerir casos parecidos.</td></tr>
+        <tr><td><a href="#modulo-03">3</a> APIs y modelos</td><td>2, 6</td><td></td></tr>
+        <tr><td><a href="#modulo-04">4</a> Docker</td><td>7</td><td>Kubernetes: un solo equipo no lo necesita.</td></tr>
+        <tr><td><a href="#modulo-05">5</a> SQL y NoSQL</td><td>1, 3</td><td>MongoDB: PostgreSQL ya guarda tickets y vectores.</td></tr>
+        <tr><td><a href="#modulo-06">6</a> RAG</td><td>3, 4</td><td></td></tr>
+        <tr><td><a href="#modulo-07">7</a> IA en producción</td><td>4</td><td></td></tr>
+        <tr><td><a href="#modulo-08">8</a> MLOps</td><td>2, 5</td><td></td></tr>
+        <tr><td><a href="#modulo-09">9</a> ETL y Databricks</td><td>1</td><td>Databricks: pide una cuenta y los datos son pequeños. Como extensión, repite allí el ETL.</td></tr>
+        <tr><td><a href="#modulo-10">10</a> Datos intensivos</td><td>5</td><td>Parquet, particiones y streaming: no hacen falta con unos cientos de filas.</td></tr>
+        <tr><td><a href="#modulo-11">11</a> Microservicios</td><td>6</td><td></td></tr>
+        <tr><td><a href="#modulo-12">12</a> CI/CD</td><td>7</td><td></td></tr>
+        <tr><td><a href="#modulo-13">13</a> Nube, seguridad, React</td><td>6, 7</td><td>No se despliega en la nube, para no generar costos.</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3 id="etapa-1">Etapa 1. Base de datos y ETL</h3>
+    <p><strong>Objetivo:</strong> crear la base de datos y cargar tickets limpios sin duplicar al repetir.</p>
+    <p><strong>Módulos que aplica:</strong> <a href="#modulo-01">1</a>, <a href="#modulo-05">5</a>, <a href="#modulo-09">9</a>.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Proyecto nuevo de tickets de soporte. Crea db/esquema.sql para PostgreSQL con
+pgvector (tickets con solución y embedding de 384 dimensiones) y, en ml/,
+generar_datos.py (dos semanas de tickets inventados con un pico) y etl.py, que
+reutilice limpiar_tickets y sea idempotente. Antes de escribir, explica el diseño.</code></pre>
+    <h4>Código clave</h4>
+    <p>Archivo <code>db/esquema.sql</code>:</p>
+    <pre><code>CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS tickets (
+  id         text PRIMARY KEY,
+  subject    text NOT NULL,
+  body       text NOT NULL,
+  category   text NOT NULL
+             CHECK (category IN ('billing', 'technical', 'account', 'other')),
+  created_at timestamptz NOT NULL,
+  solucion   text,        -- solo en los casos resueltos
+  embedding  vector(384)  -- el modelo de embeddings usa 384 dimensiones
+);
+
+CREATE INDEX IF NOT EXISTS tickets_fecha_idx ON tickets (created_at);
+CREATE INDEX IF NOT EXISTS tickets_embedding_idx
+  ON tickets USING hnsw (embedding vector_cosine_ops);</code></pre>
+    <p>Archivo <code>ml/bd.py</code>:</p>
+    <pre><code>import os
+
+import psycopg
+
+URL = os.getenv("DATABASE_URL", "postgresql://postgres:sololocal@127.0.0.1:5432/postgres")
+
+
+def conectar() -&gt; psycopg.Connection:
+    # Con "with", confirma los cambios al salir sin errores y cierra la conexión.
+    return psycopg.connect(URL, connect_timeout=3)</code></pre>
+    <p>Archivo <code>ml/generar_datos.py</code>:</p>
+    <pre><code>import csv
+import random
+from datetime import UTC, datetime, timedelta
+
+CASOS = [
+    ("billing", "Cobro doble", "Me cobraron dos veces este mes",
+     "Revisar el cargo duplicado y reembolsarlo."),
+    ("billing", "Factura", "No encuentro la factura de marzo",
+     "Indicar la sección de facturas de la cuenta."),
+    ("account", "Contraseña", "Olvidé mi contraseña",
+     "Enviar el enlace para restablecer la contraseña."),
+    ("account", "Bloqueo", "Mi cuenta está bloqueada",
+     "Verificar la identidad y desbloquear la cuenta."),
+    ("technical", "Cierre", "La aplicación se cierra al abrir un archivo",
+     "Pedir la versión y el archivo para reproducirlo."),
+    ("technical", "Error 500", "Sale error 500 al guardar",
+     "Revisar los logs del servicio de guardado."),
+]
+
+random.seed(42)
+inicio = datetime(2026, 12, 1, tzinfo=UTC)
+
+with open("tickets.csv", "w", newline="", encoding="utf-8") as archivo:
+    salida = csv.writer(archivo)
+    salida.writerow(["id", "subject", "body", "category", "createdAt", "solucion"])
+    for n, (categoria, asunto, texto, solucion) in enumerate(CASOS, 1):
+        salida.writerow([f"c{n}", asunto, texto, categoria, inicio.isoformat(), solucion])
+
+    numero = 0
+    for hora in range(14 * 24):  # dos semanas
+        es_pico = hora == 300
+        for _ in range(25 if es_pico else random.randint(0, 3)):
+            numero += 1
+            categoria, asunto, texto, _ = CASOS[5] if es_pico else random.choice(CASOS)
+            fecha = inicio + timedelta(hours=hora, minutes=random.randint(0, 59))
+            salida.writerow([f"t{numero}", asunto, texto, categoria, fecha.isoformat(), ""])</code></pre>
+    <p>Archivo <code>ml/etl.py</code>:</p>
+    <pre><code>import csv
+from datetime import datetime
+
+from bd import conectar
+from limpiar import limpiar_tickets  # el del módulo 1
+
+
+def fecha_valida(texto: str) -&gt; bool:
+    try:
+        datetime.fromisoformat(texto)
+        return True
+    except ValueError:
+        return False
+
+
+def cargar(ruta: str = "tickets.csv") -&gt; int:
+    with open(ruta, encoding="utf-8") as archivo:  # extraer
+        crudos = list(csv.DictReader(archivo))
+
+    soluciones = {c["id"].strip(): c.get("solucion") or None for c in crudos}
+    limpios = [t for t in limpiar_tickets(crudos) if fecha_valida(t["createdAt"])]
+
+    nuevos = 0
+    with conectar() as con:  # cargar
+        for t in limpios:
+            cursor = con.execute(
+                """INSERT INTO tickets
+                     (id, subject, body, category, created_at, solucion)
+                   VALUES (%s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (id) DO NOTHING""",  # idempotente
+                (t["id"], t["subject"], t["body"], t["category"],
+                 t["createdAt"], soluciones[t["id"]]),
+            )
+            nuevos += cursor.rowcount
+    print(f"leídos={len(crudos)} válidos={len(limpios)} nuevos={nuevos}")
+    return nuevos
+
+
+if __name__ == "__main__":
+    cargar()</code></pre>
+    <p>Archivo <code>ml/requirements.txt</code>:</p>
+    <pre><code>fastapi[standard]==0.168.4
+scikit-learn==1.10.0
+joblib==1.6.0
+pydantic==2.14.4
+sentence-transformers==6.3.0
+psycopg[binary]==3.3.11</code></pre>
+    <p>Archivo <code>ml/requirements-dev.txt</code>:</p>
+    <pre><code>-r requirements.txt
+mlflow==3.19.0
+pytest==9.2.0
+ruff==0.17.8</code></pre>
+    <p>Archivo <code>.env.example</code>:</p>
+    <pre><code>POSTGRES_PASSWORD=sololocal</code></pre>
+    <p>Copia <code>limpiar.py</code> del módulo 1 a <code>ml/</code>. Después:</p>
+    <pre><code>cp .env.example .env
+docker compose up -d db          # usa compose.yaml de la etapa 7
+cd ml
+python -m venv .venv &amp;&amp; source .venv/bin/activate
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements-dev.txt
+python generar_datos.py
+python etl.py
+python etl.py</code></pre>
+    <h4>Resultado esperado</h4>
+    <p>La primera carga y la segunda muestran:</p><pre><code>leídos=557 válidos=557 nuevos=557
+leídos=557 válidos=557 nuevos=0</code></pre>
+    <p><strong>Estado:</strong> <code>generar_datos.py</code> y <code>etl.py</code> se ejecutaron contra PGlite. Los comandos de Docker no se probaron.</p>
+    <h4>Preguntas para defenderla</h4>
+    <ul>
+      <li><strong>¿Por qué es idempotente?</strong><br>La clave primaria y <code>ON CONFLICT DO NOTHING</code> evitan duplicar. No actualiza filas que cambiaron; para eso usaría <code>DO UPDATE</code>.</li>
+      <li><strong>¿Qué harías con millones de filas?</strong><br>Cargar por lotes, guardar el dato crudo, contar rechazos y procesar solo lo nuevo.</li>
+    </ul>
+    <p><a href="#indice">Volver al índice</a></p>
+
+    <h3 id="etapa-2">Etapa 2. Clasificador versionado</h3>
+    <p><strong>Objetivo:</strong> entrenar dos versiones, elegir una y entregarla como archivo al servicio.</p>
+    <p><strong>Módulos que aplica:</strong> <a href="#modulo-02">2</a>, <a href="#modulo-03">3</a>, <a href="#modulo-08">8</a>.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>En ml/, usa registrar.py para comparar dos versiones con MLflow y crea
+exportar.py, que tome el alias champion y lo guarde como modelo.joblib.
+Explica cómo volver a la versión anterior.</code></pre>
+    <h4>Código clave</h4>
+    <p>Copia <code>clasificador.py</code> (módulo 2) y <code>registrar.py</code> (módulo 8) a <code>ml/</code>.</p>
+    <p>Archivo <code>ml/exportar.py</code>:</p>
+    <pre><code>import joblib
+import mlflow
+
+mlflow.set_tracking_uri("sqlite:///mlflow.db")
+modelo = mlflow.sklearn.load_model("models:/clasificador-tickets@champion")
+joblib.dump(modelo, "modelo.joblib")
+print("champion exportado a modelo.joblib")</code></pre>
+    <pre><code>python registrar.py
+python exportar.py</code></pre>
+    <h4>Resultado esperado</h4>
+    <p><code>champion: versión 1</code> y el archivo <code>modelo.joblib</code>.</p>
+    <p><strong>Estado:</strong> ejecutado con MLflow 3.19.0.</p>
+    <h4>Preguntas para defenderla</h4>
+    <ul>
+      <li><strong>¿Por qué exportar un archivo en vez de consultar MLflow al arrancar?</strong><br>El contenedor queda simple y no depende de MLflow. A cambio, cambiar de versión exige reconstruir la imagen.</li>
+      <li><strong>¿Es bueno este modelo?</strong><br>No: f1 macro de 0.66 con 40 ejemplos. Antes de usarlo reuniría datos reales etiquetados y fijaría un mínimo de calidad.</li>
+    </ul>
+    <p><a href="#indice">Volver al índice</a></p>
+
+    <h3 id="etapa-3">Etapa 3. Casos similares</h3>
+    <p><strong>Objetivo:</strong> encontrar casos resueltos parecidos a un ticket nuevo.</p>
+    <p><strong>Módulos que aplica:</strong> <a href="#modulo-06">6</a>, <a href="#modulo-05">5</a>.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea ml/similares.py: calcula embeddings de los casos con solución, guárdalos en
+pgvector y busca los 3 más cercanos con un umbral. Usa consultas con parámetros.</code></pre>
+    <h4>Código clave</h4>
+    <p>Archivo <code>ml/similares.py</code>:</p>
+    <pre><code>from functools import lru_cache
+
+from sentence_transformers import SentenceTransformer
+
+from bd import conectar
+
+MODELO = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+UMBRAL = 0.4
+
+
+@lru_cache
+def modelo() -&gt; SentenceTransformer:
+    return SentenceTransformer(MODELO)
+
+
+def vector(texto: str) -&gt; str:
+    return str(modelo().encode(texto).tolist())  # pgvector acepta "[0.1, ...]"
+
+
+def indexar() -&gt; int:
+    with conectar() as con:
+        pendientes = con.execute(
+            "SELECT id, body FROM tickets "
+            "WHERE solucion IS NOT NULL AND embedding IS NULL"
+        ).fetchall()
+        for ticket_id, body in pendientes:
+            con.execute(
+                "UPDATE tickets SET embedding = %s::vector WHERE id = %s",
+                (vector(body), ticket_id),
+            )
+    return len(pendientes)
+
+
+def buscar(texto: str, k: int = 3) -&gt; list[dict]:
+    v = vector(texto)
+    with conectar() as con:
+        filas = con.execute(
+            """SELECT id, body, solucion, 1 - (embedding &lt;=&gt; %s::vector)
+               FROM tickets WHERE embedding IS NOT NULL
+               ORDER BY embedding &lt;=&gt; %s::vector LIMIT %s""",
+            (v, v, k),
+        ).fetchall()
+    return [
+        {"id": i, "body": b, "solucion": s, "similitud": round(p, 2)}
+        for i, b, s, p in filas
+        if p &gt;= UMBRAL
+    ]
+
+
+if __name__ == "__main__":
+    print(f"casos indexados: {indexar()}")
+    for caso in buscar("Aparece un pago repetido en mi tarjeta"):
+        print(caso["id"], caso["similitud"], caso["body"])</code></pre>
+    <pre><code>python similares.py</code></pre>
+    <h4>Resultado esperado</h4>
+    <p>La primera vez descarga el modelo. Muestra:</p><pre><code>casos indexados: 6
+c1 0.56 Me cobraron dos veces este mes
+c4 0.51 Mi cuenta está bloqueada</code></pre>
+    <p>El segundo resultado no tiene relación y supera el umbral. Es una buena historia para la entrevista: el umbral se calibra con casos etiquetados, no a ojo.</p>
+    <p><strong>Estado:</strong> ejecutado contra PGlite con pgvector.</p>
+    <h4>Preguntas para defenderla</h4>
+    <ul>
+      <li><strong>¿Para qué sirve el índice HNSW?</strong><br>Busca vecinos de forma aproximada y rápida. Cambia algo de exactitud por velocidad; con seis casos no hace falta.</li>
+      <li><strong>¿Cómo mejorarías la búsqueda?</strong><br>Mediría con un conjunto de preguntas y su caso correcto, y después probaría otro umbral, otro modelo o combinar con búsqueda por palabras.</li>
+    </ul>
+    <p><a href="#indice">Volver al índice</a></p>
+
+    <h3 id="etapa-4">Etapa 4. Sugerencia de respuesta</h3>
+    <p><strong>Objetivo:</strong> proponer una respuesta basada en casos, sin enviar nada de forma automática.</p>
+    <p><strong>Módulos que aplica:</strong> <a href="#modulo-06">6</a>, <a href="#modulo-07">7</a>.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea ml/sugerir.py: recupera casos con similares.py, añádelos al prompt y
+genera la respuesta con la interfaz LLM de respuesta.py (timeout, validación y
+fallback). Usa un LLM simulado y devuelve los ids de las fuentes. Añade pruebas.</code></pre>
+    <h4>Código clave</h4>
+    <p>Copia <code>respuesta.py</code> (módulo 7) a <code>ml/</code>.</p>
+    <p>Archivo <code>ml/sugerir.py</code>:</p>
+    <pre><code>import asyncio
+import json
+
+from respuesta import LLM, sugerir  # el del módulo 7
+from similares import buscar
+
+
+class ConContexto:
+    """El paso "aumentar" de RAG: añade los casos recuperados al prompt."""
+
+    def __init__(self, llm: LLM, casos: list[dict]):
+        self.llm = llm
+        self.casos = casos
+
+    async def completar(self, sistema: str, usuario: str) -&gt; str:
+        if self.casos:
+            lineas = "\n".join(f"- {c['solucion']}" for c in self.casos)
+            sistema = f"{sistema}\nCasos resueltos:\n{lineas}"
+        return await self.llm.completar(sistema, usuario)
+
+
+class LLMSimuladoRAG:
+    """Sustituye a una API real: repite el primer caso resuelto del prompt."""
+
+    async def completar(self, sistema: str, usuario: str) -&gt; str:
+        _, _, casos = sistema.partition("Casos resueltos:\n")
+        if not casos:
+            return json.dumps(
+                {"texto": "No tengo información suficiente.", "accion": "escalar"}
+            )
+        primero = casos.splitlines()[0].removeprefix("- ")
+        return json.dumps({"texto": primero, "accion": "responder"})
+
+
+async def sugerir_respuesta(texto: str) -&gt; dict:
+    casos = await asyncio.to_thread(buscar, texto)  # no bloquea el servidor
+    resultado = await sugerir(ConContexto(LLMSimuladoRAG(), casos), texto)
+    return {**resultado.model_dump(), "fuentes": [c["id"] for c in casos]}</code></pre>
+    <p>Para usar un LLM real, sustituye <code>LLMSimuladoRAG</code> por una clase que llame a la API y lea la clave de una variable de entorno. Tiene costo.</p>
+    <h4>Resultado esperado</h4>
+    <p>Para «Aparece un pago repetido en mi tarjeta»:</p><pre><code>{"texto":"Revisar el cargo duplicado y reembolsarlo.","accion":"responder","origen":"llm","motivo":"","fuentes":["c1","c4"]}</code></pre>
+    <p>Para «¿Venden camisetas?», <code>accion</code> es <code>escalar</code> y <code>fuentes</code> está vacío.</p>
+    <p><strong>Estado:</strong> ejecutado con el LLM simulado. No se probó con un LLM real.</p>
+    <h4>Preguntas para defenderla</h4>
+    <ul>
+      <li><strong>¿Dónde está el riesgo de prompt injection?</strong><br>En el texto del ticket y en los casos recuperados. El modelo no puede ejecutar acciones y una persona aprueba el borrador.</li>
+      <li><strong>¿Cómo evaluarías las respuestas?</strong><br>Con un conjunto fijo: fuente correcta, apoyo en el contexto, escalado cuando toca, costo y latencia.</li>
+    </ul>
+    <p><a href="#indice">Volver al índice</a></p>
+
+    <h3 id="etapa-5">Etapa 5. Picos anómalos y drift</h3>
+    <p><strong>Objetivo:</strong> avisar de un pico de tickets y de cambios en el reparto de categorías.</p>
+    <p><strong>Módulos que aplica:</strong> <a href="#modulo-02">2</a>, <a href="#modulo-08">8</a>, <a href="#modulo-10">10</a>.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea ml/picos.py, que cuente tickets por hora con SQL (incluye las horas en cero)
+y marque picos con mediana y desviación absoluta, y ml/drift.py, que compare el
+reparto de categorías de la última semana con la anterior.</code></pre>
+    <h4>Código clave</h4>
+    <p>Archivo <code>ml/picos.py</code>:</p>
+    <pre><code>from statistics import median
+
+from bd import conectar
+
+# Cuenta por hora, incluidas las horas sin tickets.
+SQL = """
+WITH horas AS (
+  SELECT generate_series(
+           date_trunc('hour', min(created_at)),
+           date_trunc('hour', max(created_at)),
+           interval '1 hour') AS hora
+  FROM tickets
+)
+SELECT h.hora, count(t.id)::int
+FROM horas h
+LEFT JOIN tickets t
+  ON t.created_at &gt;= h.hora AND t.created_at &lt; h.hora + interval '1 hour'
+GROUP BY h.hora
+ORDER BY h.hora
+"""
+
+
+def detectar(conteos: list[int], k: float = 6) -&gt; list[int]:
+    """Posiciones muy por encima de lo normal, según mediana y desviación."""
+    if not conteos:
+        return []
+    centro = median(conteos)
+    dispersion = max(median(abs(c - centro) for c in conteos), 1)
+    return [i for i, c in enumerate(conteos) if c &gt; centro + k * dispersion]
+
+
+def picos() -&gt; list[dict]:
+    with conectar() as con:
+        filas = con.execute(SQL).fetchall()
+    return [
+        {"hora": filas[i][0].isoformat(), "tickets": filas[i][1]}
+        for i in detectar([total for _, total in filas])
+    ]
+
+
+if __name__ == "__main__":
+    print(picos())</code></pre>
+    <p>Archivo <code>ml/drift.py</code>:</p>
+    <pre><code>from bd import conectar
+
+# Reparto por categoría: última semana frente a la anterior.
+SQL = """
+WITH fin AS (SELECT max(created_at) AS f FROM tickets),
+semanas AS (
+  SELECT category, created_at &gt; f - interval '7 days' AS reciente
+  FROM tickets, fin
+  WHERE created_at &gt; f - interval '14 days'
+),
+reparto AS (
+  SELECT category,
+         count(*) FILTER (WHERE reciente)::float
+           / sum(count(*) FILTER (WHERE reciente)) OVER () AS ahora,
+         count(*) FILTER (WHERE NOT reciente)::float
+           / sum(count(*) FILTER (WHERE NOT reciente)) OVER () AS antes
+  FROM semanas
+  GROUP BY category
+)
+SELECT sum(abs(ahora - antes)) / 2 FROM reparto
+"""
+
+if __name__ == "__main__":
+    with conectar() as con:
+        valor = con.execute(SQL).fetchone()[0]
+    print(f"cambio en el reparto: {valor:.2f}")
+    if valor &gt; 0.2:  # umbral de ejemplo
+        print("Alerta: revisa los datos antes de reentrenar")</code></pre>
+    <pre><code>python picos.py
+python drift.py</code></pre>
+    <h4>Resultado esperado</h4>
+    <pre><code>[{'hora': '2026-12-13T12:00:00+00:00', 'tickets': 25}]
+cambio en el reparto: 0.10</code></pre>
+    <p>Se detecta el pico simulado. El reparto cambia poco, así que no hay alerta.</p>
+    <p><strong>Estado:</strong> ambos scripts se ejecutaron contra PGlite.</p>
+    <h4>Preguntas para defenderla</h4>
+    <ul>
+      <li><strong>¿Por qué no usar IsolationForest?</strong><br>Con <code>contamination</code> fijo marca una proporción aunque no haya pico. Una regla con mediana es fácil de explicar.</li>
+      <li><strong>¿Qué le falta?</strong><br>Tener en cuenta la hora y el día de la semana, y ejecutarse de forma periódica.</li>
+      <li><strong>¿Frenaría la base de producción?</strong><br>Con pocos datos no. Si crecen, movería estas consultas a un sistema analítico.</li>
+    </ul>
+    <p><a href="#indice">Volver al índice</a></p>
+
+    <h3 id="etapa-6">Etapa 6. API en Node y vista en React</h3>
+    <p><strong>Objetivo:</strong> que una persona escriba un ticket, vea su categoría y pida un borrador.</p>
+    <p><strong>Módulos que aplica:</strong> <a href="#modulo-03">3</a>, <a href="#modulo-11">11</a>, <a href="#modulo-13">13</a>.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea ml/main.py con FastAPI (GET /health, POST /predict, /similar y /suggest,
+GET /anomalies) cargando los modelos al arrancar. En api/, añade POST /suggest con
+timeout y fallback, sin reintentos. En web/, añade SugerenciaRespuesta bajo el
+resultado y muestra casos similares y picos. En los logs registra un id de
+petición, latencia y origen, nunca el texto del ticket. Añade pruebas.</code></pre>
+    <h4>Código clave</h4>
+    <p>Parte de <code>api/</code> (módulo 11) y <code>web/</code> (módulo 13). En <code>web/</code> añade a <code>package.json</code> el script <code>"test": "vitest run"</code>.</p>
+    <p>Archivo <code>api/sugerencia.ts</code>:</p>
+    <pre><code>export type Sugerencia = {
+  texto: string;
+  accion: "responder" | "escalar";
+  origen: "llm" | "fallback";
+  fuentes: string[];
+};
+
+const FALLBACK: Sugerencia = { texto: "", accion: "escalar", origen: "fallback", fuentes: [] };
+
+// Sin reintentos: con un LLM real, cada llamada cuesta dinero.
+export async function pedirSugerencia(body: string, url: string): Promise&lt;Sugerencia&gt; {
+  try {
+    const respuesta = await fetch(`${url}/suggest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!respuesta.ok) return FALLBACK;
+    return (await respuesta.json()) as Sugerencia;
+  } catch {
+    return FALLBACK;
+  }
+}</code></pre>
+    <pre><code>// api/servidor.ts: aceptar la ruta nueva
+if (req.method === "POST" &amp;&amp; (req.url === "/tickets" || req.url === "/suggest")) {
+  // ...validación del módulo 11...
+  if (req.url === "/suggest") {
+    return responder(res, 200, await pedirSugerencia(body, mlUrl));
+  }
+  return responder(res, 200, await clasificar(body, { url: mlUrl }));
+}
+
+// api/main.ts: en un contenedor hay que escuchar en 0.0.0.0
+const host = process.env.HOST ?? "127.0.0.1";
+crearServidor(mlUrl).listen(puerto, host);</code></pre>
+    <p>Archivo <code>web/src/Sugerencia.tsx</code>:</p>
+    <pre><code>import { useState } from 'react'
+
+type Sugerencia = { texto: string; accion: 'responder' | 'escalar'; fuentes: string[] }
+type Estado = 'inicial' | 'cargando' | 'error' | Sugerencia
+
+export function SugerenciaRespuesta({ ticket }: { ticket: string }) {
+  const [estado, setEstado] = useState&lt;Estado&gt;('inicial')
+
+  async function pedir() {
+    setEstado('cargando')
+    try {
+      const respuesta = await fetch('/api/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: ticket }),
+      })
+      if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`)
+      setEstado((await respuesta.json()) as Sugerencia)
+    } catch {
+      setEstado('error')
+    }
+  }
+
+  return (
+    &lt;section aria-live="polite"&gt;
+      &lt;button type="button" onClick={() =&gt; void pedir()} disabled={estado === 'cargando'}&gt;
+        Sugerir respuesta
+      &lt;/button&gt;
+      {estado === 'error' &amp;&amp; &lt;p&gt;No se pudo generar la sugerencia.&lt;/p&gt;}
+      {typeof estado === 'object' &amp;&amp;
+        (estado.accion === 'escalar' ? (
+          &lt;p&gt;Sin sugerencia fiable: responde una persona.&lt;/p&gt;
+        ) : (
+          &lt;&gt;
+            &lt;p&gt;Borrador, revísalo antes de enviar:&lt;/p&gt;
+            &lt;textarea defaultValue={estado.texto} aria-label="Borrador" /&gt;
+            &lt;p&gt;Basado en los casos: {estado.fuentes.join(', ')}&lt;/p&gt;
+          &lt;/&gt;
+        ))}
+    &lt;/section&gt;
+  )
+}</code></pre>
+    <p>En <code>Clasificador.tsx</code>, importa el componente y añade antes de <code>&lt;/form&gt;</code>:</p>
+    <pre><code>{estado.tipo === 'listo' &amp;&amp; &lt;SugerenciaRespuesta ticket={texto} /&gt;}</code></pre>
+    <h4>Resultado esperado</h4>
+    <p>Al clasificar «Aparece un pago repetido en mi tarjeta», la API responde <code>billing</code> con confianza 0.38, por lo que la pantalla pide revisión humana. El botón «Sugerir respuesta» muestra el borrador y los casos <code>c1, c4</code>. Si detienes <code>ml/</code>, la API devuelve el fallback.</p>
+    <p><strong>Estado:</strong> la API de Node y el servicio de Python se probaron juntos, y el componente React con pruebas automáticas. No se probó la pantalla a mano. Los casos similares y los picos en la pantalla, y los logs que pide el prompt, no se implementaron en la prueba.</p>
+    <h4>Preguntas para defenderla</h4>
+    <ul>
+      <li><strong>¿Por qué el navegador no llama a Python?</strong><br>Node concentra validación, límites y autenticación, y el servicio de ML queda en la red interna.</li>
+      <li><strong>¿Qué falta para producción?</strong><br>Autenticación y autorización, límite de peticiones, HTTPS, métricas y trazas, y guardar la corrección del agente para mejorar el modelo.</li>
+    </ul>
+    <p><a href="#indice">Volver al índice</a></p>
+
+    <h3 id="etapa-7">Etapa 7. Docker Compose y CI</h3>
+    <p><strong>Objetivo:</strong> levantar base, ML y API con un comando y comprobar cada cambio.</p>
+    <p><strong>Módulos que aplica:</strong> <a href="#modulo-04">4</a>, <a href="#modulo-12">12</a>, <a href="#modulo-13">13</a>.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea compose.yaml con db (pgvector), ml y api, con healthcheck en la base,
+puertos solo en 127.0.0.1 y la contraseña en .env. Añade los Dockerfile y
+.dockerignore, y amplía el workflow con un job para web/. Valida con
+docker compose config antes de construir.</code></pre>
+    <h4>Código clave</h4>
+    <p>Archivo <code>compose.yaml</code>:</p>
+    <pre><code>services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - datos:/var/lib/postgresql
+      - ./db/esquema.sql:/docker-entrypoint-initdb.d/esquema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 5s
+      retries: 10
+
+  ml:
+    build: ./ml
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: ./api
+    environment:
+      ML_URL: http://ml:8000
+      HOST: 0.0.0.0
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [ml]
+
+volumes:
+  datos:</code></pre>
+    <p>Archivo <code>ml/Dockerfile</code>:</p>
+    <pre><code>FROM python:3.14-slim
+WORKDIR /code
+
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+RUN useradd --create-home app
+USER app
+
+# Antes de construir: python registrar.py y python exportar.py
+COPY *.py modelo.joblib ./
+# Descarga el modelo de embeddings al construir, no al arrancar.
+RUN python -c "from similares import modelo; modelo()"
+
+EXPOSE 8000
+CMD ["fastapi", "run", "main.py", "--port", "8000"]</code></pre>
+    <p>Archivo <code>api/Dockerfile</code>:</p>
+    <pre><code>FROM node:26-slim
+WORKDIR /app
+COPY package.json *.ts ./
+USER node
+EXPOSE 3000
+CMD ["node", "main.ts"]</code></pre>
+    <p>Añade <code>.env</code> a <code>.gitignore</code> y a cada <code>.dockerignore</code> lo que no deba entrar en la imagen. La contraseña de ejemplo es solo para tu equipo.</p>
+    <p>Archivo <code>.github/workflows/ci.yml</code>:</p>
+    <pre><code>name: CI
+on: [push, pull_request]
+
+# El token del workflow solo puede leer el código.
+permissions:
+  contents: read
+
+jobs:
+  ml:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      # Las acciones van fijadas a un commit; el comentario indica la versión.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: python registrar.py
+      - run: python exportar.py
+      - run: python -m pytest -q
+      - run: docker build -t ml .
+
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build</code></pre>
+    <pre><code>docker compose config -q
+docker compose up -d db
+cd ml &amp;&amp; python etl.py &amp;&amp; python similares.py
+python registrar.py &amp;&amp; python exportar.py &amp;&amp; cd ..
+docker compose up --build
+cd web &amp;&amp; npm run dev        # en otra terminal</code></pre>
+    <h4>Resultado esperado</h4>
+    <p>Los tres servicios arrancan, <code>curl http://127.0.0.1:3000/ready</code> devuelve <code>{"ml":true}</code> y los jobs <code>ml</code>, <code>api</code> y <code>web</code> pasan en GitHub.</p>
+    <p>El esquema solo se carga cuando el volumen está vacío. Si lo cambias, aplícalo a mano con <code>psql</code>.</p>
+    <p><strong>Estado:</strong> <strong>no probado en ejecución.</strong> <code>docker compose config</code> (v5.8.1) validó <code>compose.yaml</code> y actionlint el workflow. Las imágenes no se construyeron y el workflow no se ejecutó en GitHub.</p>
+    <h4>Preguntas para defenderla</h4>
+    <ul>
+      <li><strong>¿Cómo lo llevarías a la nube?</strong><br>Base de datos gestionada, contenedores en un servicio gestionado, secretos en su gestor y despliegue gradual desde CI.</li>
+      <li><strong>¿Para qué el healthcheck?</strong><br><code>depends_on</code> por sí solo no espera a que la base acepte conexiones.</li>
+    </ul>
+    <p><a href="#indice">Volver al índice</a></p>
+
+    <h3>Fuentes del proyecto</h3>
+    <ul>
+      <li><a href="https://docs.docker.com/compose/how-tos/startup-order/">Docker Compose: orden de arranque</a></li>
+      <li><a href="https://github.com/docker-library/docs/blob/master/postgres/README.md">Imagen oficial de PostgreSQL</a></li>
+      <li><a href="https://github.com/pgvector/pgvector">pgvector</a></li>
+      <li><a href="https://www.psycopg.org/psycopg3/docs/basic/params.html">psycopg: consultas con parámetros</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="plan">
     <h2>Plan de estudio de 7 días</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <p>Los 6 temas principales (<span class="star">★</span>) se terminan el día 5. <strong>Esencial</strong> significa leer, hacer la práctica y responder las preguntas en voz alta. <strong>Repaso</strong> significa leer y responder las preguntas; haz la práctica solo si te sobra tiempo.</p>
+    <div class="tabla"><table>
+      <thead><tr><th scope="col">Día</th><th scope="col">Esencial</th><th scope="col">Repaso</th><th scope="col">Al terminar puedes explicar</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><a href="#modulo-01">1</a> Python, <a href="#modulo-02">2</a> Machine learning</td><td></td><td>Las diferencias con TypeScript y por qué la exactitud no basta.</td></tr>
+        <tr><td>2</td><td><a href="#modulo-03">3</a> APIs, <a href="#modulo-06">6</a> <span class="star">★</span> RAG</td><td></td><td>Cómo se sirve un modelo y cómo funciona RAG.</td></tr>
+        <tr><td>3</td><td><a href="#modulo-07">7</a> <span class="star">★</span> IA en producción, <a href="#modulo-08">8</a> <span class="star">★</span> MLOps</td><td></td><td>Qué pasa si el LLM falla y cómo vuelves a una versión anterior.</td></tr>
+        <tr><td>4</td><td><a href="#modulo-09">9</a> <span class="star">★</span> ETL y Databricks</td><td><a href="#modulo-05">5</a> SQL y NoSQL (léelo primero)</td><td>El recorrido de un dato desde el origen hasta un informe.</td></tr>
+        <tr><td>5</td><td><a href="#modulo-10">10</a> <span class="star">★</span> Datos intensivos, <a href="#modulo-11">11</a> <span class="star">★</span> Microservicios</td><td><a href="#modulo-04">4</a> Docker</td><td>OLTP frente a OLAP y qué haces si un servicio va lento.</td></tr>
+        <tr><td>6</td><td><a href="#proyecto">Proyecto final</a>, etapas 1 a 4</td><td><a href="#modulo-12">12</a> CI/CD, <a href="#modulo-13">13</a> Nube y React, etapas 5 a 7 (solo leer)</td><td>El proyecto de principio a fin en unos 3 minutos.</td></tr>
+        <tr><td>7</td><td><a href="#entrevista">La entrevista</a>: simulacro completo</td><td><a href="#glosario">Glosario</a> y preguntas que fallaste</td><td>Tus respuestas principales, también en inglés.</td></tr>
+      </tbody>
+    </table></div>
+    <h3>Cada día</h3>
+    <ul>
+      <li>Empieza respondiendo sin mirar 5 preguntas de días anteriores.</li>
+      <li>Si una instalación te bloquea, anótalo, lee el código y sigue.</li>
+      <li>Termina explicando en voz alta lo que aprendiste, como si fuera la entrevista.</li>
+    </ul>
+    <h3>Si tienes menos tiempo</h3>
+    <p>Sigue este orden y corta donde llegues: <a href="#modulo-01">1</a>, <a href="#modulo-06">6</a>, <a href="#modulo-07">7</a>, <a href="#modulo-08">8</a>, <a href="#modulo-09">9</a>, <a href="#modulo-11">11</a>, <a href="#modulo-10">10</a>, <a href="#modulo-03">3</a>, <a href="#modulo-02">2</a> y después los de repaso. Aunque recortes, reserva un rato para <a href="#entrevista">practicar la entrevista</a>.</p>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="entrevista">
     <h2>La entrevista</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>Antes de empezar, pregunta</h3>
+    <ul>
+      <li>¿Qué formato tiene: preguntas, código en vivo, diseño de un sistema o tarea para casa?</li>
+      <li>¿En qué idioma será cada parte?</li>
+      <li><strong>¿Está permitido usar IA?</strong> No lo supongas.</li>
+    </ul>
+
+    <h3>Preguntas frecuentes</h3>
+    <p>Las de cada tema están al final de su módulo. Estas son generales. Adapta las respuestas y <strong>no cuentes experiencia que no tienes</strong>.</p>
+    <ul>
+      <li><strong>Vienes de TypeScript, ¿por qué IA?</strong><br>«Ya construyo aplicaciones y APIs. Quiero añadirles funciones de IA que se puedan medir y mantener. He practicado Python, evaluación y despliegue con un proyecto propio». Di la última frase solo si hiciste las prácticas.</li>
+      <li><strong>Cuéntame un proyecto.</strong><br>Problema, lo que construiste, una decisión difícil, cómo lo comprobaste y qué mejorarías. Puedes usar el <a href="#proyecto">proyecto final</a> y aclarar que es de práctica, con datos inventados.</li>
+      <li><strong>Diseña un sistema que clasifique tickets y sugiera respuestas.</strong><br>Primero pregunta por volumen, idiomas, latencia, datos disponibles y coste de un error. Después: ingesta y limpieza, un clasificador sencillo como línea base, búsqueda de casos parecidos, borrador con un LLM que una persona revisa, fallback si algo falla y métricas en producción.</li>
+      <li><strong>¿Regla, modelo clásico o LLM?</strong><br>Una regla si el criterio es claro y estable. Un modelo clásico si hay ejemplos etiquetados y una salida fija. Un LLM si la tarea pide entender o generar texto libre. Comparo calidad, coste y latencia con ejemplos propios.</li>
+      <li><strong>Tu modelo tiene 95 % de exactitud, ¿está bien?</strong><br>Depende. Si el 95 % de los casos son de una clase, responder siempre esa clase da lo mismo. Miro precision y recall por clase y los comparo con una línea base.</li>
+      <li><strong>¿Qué haces cuando no sabes algo?</strong><br>«No lo he usado. Lo relaciono con esto que sí conozco, y lo comprobaría así». Es mejor que inventar.</li>
+    </ul>
+    <p>Ten preparadas dos o tres preguntas tuyas, por ejemplo: cómo evalúan hoy las funciones de IA, qué pasa cuando un modelo falla en producción y qué esperan de ti en los primeros meses.</p>
+
+    <h3>Cómo resolver problemas en voz alta</h3>
+    <ol>
+      <li><strong>Repite el problema</strong> con tus palabras y pregunta lo que no esté claro.</li>
+      <li><strong>Escribe un ejemplo</strong> de entrada y salida, y un caso raro.</li>
+      <li><strong>Di el plan</strong> antes de programar. Empieza por la solución sencilla.</li>
+      <li><strong>Programa en pasos pequeños</strong> y explica cada decisión.</li>
+      <li><strong>Prueba</strong> con el ejemplo y el caso raro.</li>
+      <li><strong>Cierra</strong> con límites, coste y qué mejorarías.</li>
+    </ol>
+    <p>Si te bloqueas, di dónde: «Sé obtener cada ticket; estoy decidiendo cómo agruparlos».</p>
+    <h4>Ejemplo: contar tickets por categoría</h4>
+    <p>Plan dicho en voz alta: «Recorro la lista una vez y cuento cada categoría. Si la lista está vacía, devuelvo un diccionario vacío».</p>
+    <pre><code>from collections import Counter
+
+
+def contar_por_categoria(tickets: list[dict]) -&gt; dict[str, int]:
+    return dict(Counter(t["category"] for t in tickets))
+
+
+assert contar_por_categoria([{"category": "billing"}, {"category": "account"},
+                             {"category": "billing"}]) == {"billing": 2, "account": 1}
+assert contar_por_categoria([]) == {}</code></pre>
+    <p>Cierre: «Es O(n). Supongo que todos traen <code>category</code>; si no, validaría la entrada antes».</p>
+
+    <h3>Cómo usar IA durante la prueba</h3>
+    <p><strong>Pregunta antes si está permitida.</strong> Si no lo está, no la uses. Si lo está:</p>
+    <ul>
+      <li>Explica tu plan antes de pedir código.</li>
+      <li>Pide partes pequeñas, con entradas, salidas y restricciones.</li>
+      <li>Lee cada línea. No entregues nada que no puedas explicar.</li>
+      <li>Ejecuta y prueba; comprueba en la documentación lo que no conozcas.</li>
+      <li>No pegues datos reales ni secretos.</li>
+      <li>Di qué aceptaste, qué cambiaste y por qué.</li>
+    </ul>
+
+    <h3>Practica en inglés</h3>
+    <p>El puesto pide inglés fluido. Grábate respondiendo y repite hasta no leer.</p>
+    <ul lang="en">
+      <li>Let me make sure I understand the problem.</li>
+      <li>Can I assume that every ticket has a category?</li>
+      <li>I'll start with a simple baseline and then improve it.</li>
+      <li>The trade-off here is cost versus latency.</li>
+      <li>I haven't used that yet, but this is how I would check it.</li>
+      <li>If the model fails, we fall back to a safe answer and a person reviews it.</li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="glosario">
     <h2>Glosario</h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <dl>
+      <dt><strong>Anomalía</strong></dt>
+      <dd>Dato o momento que se aleja mucho de lo normal, como un pico de tickets. <a href="#modulo-02">Módulo 2</a></dd>
+      <dt><strong>API REST</strong></dt>
+      <dd>Interfaz por HTTP que usa direcciones y métodos como GET y POST para trabajar con recursos. <a href="#modulo-03">Módulo 3</a></dd>
+      <dt><strong>Batch</strong></dt>
+      <dd>Procesar muchos datos juntos cada cierto tiempo. <a href="#modulo-10">Módulo 10</a></dd>
+      <dt><strong>BI (inteligencia de negocio)</strong></dt>
+      <dd>Informes y paneles para tomar decisiones a partir de datos. <a href="#modulo-09">Módulo 9</a></dd>
+      <dt><strong>Bronze, silver y gold</strong></dt>
+      <dd>Capas de datos: crudos, limpios y listos para consumir. <a href="#modulo-09">Módulo 9</a></dd>
+      <dt><strong>CI/CD</strong></dt>
+      <dd>Comprobar cada cambio de forma automática y dejarlo listo para publicar, o publicarlo. <a href="#modulo-12">Módulo 12</a></dd>
+      <dt><strong>Contenedor</strong></dt>
+      <dd>Proceso aislado que se ejecuta a partir de una imagen. <a href="#modulo-04">Módulo 4</a></dd>
+      <dt><strong>Data warehouse</strong></dt>
+      <dd>Base de datos pensada para analizar mucha historia. <a href="#modulo-09">Módulo 9</a></dd>
+      <dt><strong>Drift</strong></dt>
+      <dd>Cambio en los datos o en su relación con el resultado que empeora un modelo. <a href="#modulo-08">Módulo 8</a></dd>
+      <dt><strong>Embedding</strong></dt>
+      <dd>Lista de números que representa el significado de un texto; textos parecidos quedan cerca. <a href="#modulo-06">Módulo 6</a></dd>
+      <dt><strong>ETL</strong></dt>
+      <dd>Extraer, transformar y cargar datos. En ELT se carga primero y se transforma después. <a href="#modulo-09">Módulo 9</a></dd>
+      <dt><strong>F1</strong></dt>
+      <dd>Media armónica de precision y recall. <a href="#modulo-02">Módulo 2</a></dd>
+      <dt><strong>Fallback</strong></dt>
+      <dd>Respuesta o camino alternativo cuando lo principal falla. <a href="#modulo-07">Módulo 7</a></dd>
+      <dt><strong>Health check</strong></dt>
+      <dd>Comprobación de que un servicio está vivo o listo para recibir peticiones. <a href="#modulo-11">Módulo 11</a></dd>
+      <dt><strong>Idempotente</strong></dt>
+      <dd>Que repetir la operación deja el mismo resultado que hacerla una vez. <a href="#modulo-09">Módulo 9</a></dd>
+      <dt><strong>Imagen</strong></dt>
+      <dd>Paquete con la aplicación y lo que necesita para ejecutarse. <a href="#modulo-04">Módulo 4</a></dd>
+      <dt><strong>Latencia</strong></dt>
+      <dd>Tiempo que tarda en llegar una respuesta. <a href="#modulo-07">Módulo 7</a></dd>
+      <dt><strong>LLM</strong></dt>
+      <dd>Modelo de lenguaje grande: genera texto token a token. <a href="#modulo-06">Módulo 6</a></dd>
+      <dt><strong>Microservicio</strong></dt>
+      <dd>Servicio pequeño que se despliega por separado y se comunica por la red. <a href="#modulo-11">Módulo 11</a></dd>
+      <dt><strong>MLOps</strong></dt>
+      <dd>Prácticas para llevar modelos a producción y mantenerlos. <a href="#modulo-08">Módulo 8</a></dd>
+      <dt><strong>OLTP y OLAP</strong></dt>
+      <dd>OLTP: muchas operaciones pequeñas del día a día. OLAP: consultas de análisis sobre muchos datos. <a href="#modulo-10">Módulo 10</a></dd>
+      <dt><strong>Overfitting (sobreajuste)</strong></dt>
+      <dd>El modelo memoriza el entrenamiento y falla con datos nuevos. <a href="#modulo-02">Módulo 2</a></dd>
+      <dt><strong>Parquet</strong></dt>
+      <dd>Formato de archivo por columnas, eficiente para analizar. <a href="#modulo-10">Módulo 10</a></dd>
+      <dt><strong>Partición</strong></dt>
+      <dd>División de los datos por una clave, como la fecha, para leer solo lo necesario. <a href="#modulo-10">Módulo 10</a></dd>
+      <dt><strong>Precision</strong></dt>
+      <dd>De lo que el modelo marcó como positivo, cuánto lo era. <a href="#modulo-02">Módulo 2</a></dd>
+      <dt><strong>Prompt injection</strong></dt>
+      <dd>Texto que intenta que el modelo ignore sus instrucciones. <a href="#modulo-07">Módulo 7</a></dd>
+      <dt><strong>RAG</strong></dt>
+      <dd>Recuperar documentos relevantes y dárselos al LLM para que responda con ellos. <a href="#modulo-06">Módulo 6</a></dd>
+      <dt><strong>Recall</strong></dt>
+      <dd>De todos los positivos reales, cuántos encontró el modelo. <a href="#modulo-02">Módulo 2</a></dd>
+      <dt><strong>Timeout</strong></dt>
+      <dd>Tiempo máximo de espera antes de dar la llamada por fallida. <a href="#modulo-11">Módulo 11</a></dd>
+      <dt><strong>Token</strong></dt>
+      <dd>Trozo de texto que procesa un LLM; suele medirse el coste por tokens. <a href="#modulo-06">Módulo 6</a></dd>
+    </dl>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 </main>
