@@ -1284,13 +1284,249 @@ Alerta: revisa los datos antes de reentrenar</code></pre>
 
   <section id="modulo-09">
     <h2>Módulo 9. ETL, data warehouses, Databricks y BI <span class="star" title="Tema principal del puesto">★</span></h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p><strong>ETL</strong> es extraer datos, transformarlos y cargarlos (en <strong>ELT</strong> se cargan primero y se transforman dentro del destino). Un <strong>data warehouse</strong> es una base preparada para analizar datos de varios sistemas. <strong>Databricks</strong> es una plataforma de datos e IA basada en Apache Spark. <strong>BI</strong> (inteligencia de negocio) convierte esos datos en informes y tableros para decidir.</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>La dirección quiere saber cada lunes cuántos tickets hubo por categoría. Los datos llegan con duplicados y fechas rotas. Un proceso los limpia y alimenta un tablero.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <p>La arquitectura <strong>medallion</strong> ordena los datos por calidad. Es una práctica recomendada, no obligatoria.</p>
+    <div class="tabla"><table>
+      <thead><tr><th>Capa</th><th>Contiene</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Bronze</strong></td><td>Datos crudos, con validación mínima. Permiten volver a procesar.</td></tr>
+        <tr><td><strong>Silver</strong></td><td>Datos validados: tipos correctos, sin duplicados ni nulos inválidos.</td></tr>
+        <tr><td><strong>Gold</strong></td><td>Agregados y modelos pensados para el negocio, los tableros y el ML.</td></tr>
+      </tbody>
+    </table></div>
+    <p>En un warehouse es común el <strong>esquema en estrella</strong>: una tabla de hechos (cada ticket) rodeada de dimensiones (cliente, fecha, categoría).</p>
+    <p>Un pipeline debe ser <strong>idempotente</strong>: ejecutarlo dos veces no duplica datos.</p>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Sobrescribir los datos crudos al limpiar.</li>
+      <li>Descartar filas sin contarlas ni saber por qué.</li>
+      <li>Ignorar zonas horarias y formatos de fecha.</li>
+      <li>Hacer los informes pesados sobre la base de datos de producción.</li>
+      <li>Creer que Databricks es solo un data warehouse: también sirve para ingeniería de datos y ML.</li>
+    </ul>
+
+    <h3>5. Práctica: tablas bronze, silver y gold</h3>
+    <p><strong>Requisitos:</strong> una cuenta gratuita de <strong>Databricks Free Edition</strong>. Tiene cómputo serverless con cuotas: si las superas, se detiene el resto del día o, en casos extremos, del mes. No es para uso comercial. No subas datos reales. Si no quieres crear cuenta, haz la alternativa local.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea tickets.csv con datos sucios (duplicados, texto vacío, categoría rara y fecha
+inválida). Escribe SQL para Databricks que cree tablas bronze, silver y gold, y una
+versión local equivalente en Python con DuckDB. Explica qué filas se descartan.</code></pre>
+    <p><strong>Datos de ejemplo</strong> (para las dos versiones):</p>
+    <p>Archivo <code>tickets.csv</code>:</p>
+    <pre><code>id,subject,body,category,createdAt
+t1,Cobro doble,  Me cobraron dos veces  ,Billing,2026-12-01T10:00:00Z
+t1,Cobro doble,  Me cobraron dos veces  ,Billing,2026-12-01T10:00:00Z
+t2,Error 500,Falla al guardar,technical,2026-12-01T11:00:00Z
+t3,Contraseña,Olvidé mi contraseña,ACCOUNT,2026-12-02T09:00:00Z
+t4,Vacío,,billing,2026-12-02T10:00:00Z
+t5,Oficinas,Tienen oficinas en Madrid,spam,2026-12-02T12:00:00Z
+t6,Factura,No encuentro la factura,billing,fecha-rota
+t7,Factura,La factura está mal,billing,2026-12-02T15:00:00Z</code></pre>
+    <p><strong>Pasos en Databricks:</strong></p>
+    <ol>
+      <li>Regístrate en Free Edition.</li>
+      <li>Crea un volumen llamado <code>datos</code> en tu catálogo y esquema.</li>
+      <li>En la barra lateral: <em>New</em>, <em>Add or upload data</em>, <em>Upload files to a volume</em>. Sube <code>tickets.csv</code>.</li>
+      <li>En el editor SQL, ejecuta lo siguiente con la ruta de tu volumen (<code>/Volumes/&lt;catálogo&gt;/&lt;esquema&gt;/&lt;volumen&gt;/tickets.csv</code>).</li>
+      <li>Con el resultado de <code>gold</code>, crea un gráfico de barras: es tu primer paso de BI.</li>
+    </ol>
+    <pre><code>-- Cambia la ruta por la de tu volumen
+CREATE OR REPLACE TABLE bronze AS
+SELECT * FROM read_files(
+  '/Volumes/workspace/default/datos/tickets.csv',
+  format =&gt; 'csv',
+  inferColumnTypes =&gt; false);
+
+CREATE OR REPLACE TABLE silver AS
+SELECT DISTINCT
+  trim(id) AS id,
+  trim(subject) AS subject,
+  trim(body) AS body,
+  CASE WHEN lower(category) IN ('billing', 'technical', 'account')
+       THEN lower(category) ELSE 'other' END AS category,
+  try_cast(createdAt AS TIMESTAMP) AS created_at
+FROM bronze
+WHERE trim(coalesce(body, '')) &lt;&gt; ''
+  AND try_cast(createdAt AS TIMESTAMP) IS NOT NULL;
+
+CREATE OR REPLACE TABLE gold AS
+SELECT category, count(*) AS total
+FROM silver
+GROUP BY category;
+
+SELECT * FROM gold ORDER BY total DESC, category;</code></pre>
+    <p><strong>Alternativa local:</strong> <code>python -m pip install duckdb</code>, guarda <code>tickets.csv</code> junto al script y ejecuta <code>python medallion.py</code>.</p>
+    <p>Archivo <code>medallion.py</code>:</p>
+    <pre><code>import duckdb
+
+con = duckdb.connect("tickets.duckdb")
+
+# Bronze: los datos tal como llegan, todo como texto.
+con.execute("""
+CREATE OR REPLACE TABLE bronze AS
+SELECT * FROM read_csv('tickets.csv', header = true, all_varchar = true)
+""")
+
+# Silver: limpios, tipados y sin repetidos.
+con.execute("""
+CREATE OR REPLACE TABLE silver AS
+SELECT DISTINCT
+  trim(id) AS id,
+  trim(subject) AS subject,
+  trim(body) AS body,
+  CASE WHEN lower(category) IN ('billing', 'technical', 'account')
+       THEN lower(category) ELSE 'other' END AS category,
+  try_cast(createdAt AS TIMESTAMPTZ) AS created_at
+FROM bronze
+WHERE trim(coalesce(body, '')) &lt;&gt; ''
+  AND try_cast(createdAt AS TIMESTAMPTZ) IS NOT NULL
+""")
+
+# Gold: listo para un tablero.
+con.execute("""
+CREATE OR REPLACE TABLE gold AS
+SELECT category, count(*) AS total
+FROM silver
+GROUP BY category
+""")
+
+for tabla in ("bronze", "silver", "gold"):
+    print(tabla, con.execute(f"SELECT count(*) FROM {tabla}").fetchone()[0], "filas")
+print(con.execute("SELECT * FROM gold ORDER BY total DESC, category").fetchall())</code></pre>
+    <p><strong>Resultado esperado:</strong> 8 filas en bronze, 5 en silver y 4 en gold, con <code>billing</code> = 2. Se pierden la fila repetida, la de texto vacío y la de fecha rota.</p>
+    <p><strong>Estado:</strong> la alternativa local se ejecutó con DuckDB 2.0.1. <strong>El SQL y los pasos de Databricks no se probaron</strong> porque requieren tu cuenta.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿ETL o ELT?</strong><br>Con warehouses y lakehouses modernos suelo cargar primero y transformar dentro (ELT). Así conservo el dato crudo. Uso ETL si hay que filtrar o anonimizar antes de guardar.</p>
+    <p><strong>¿Cómo aseguras la calidad de un pipeline?</strong><br>Compruebo esquema, nulos, duplicados y conteos entre capas, aparto las filas rechazadas y alerto si cambian mucho.</p>
+    <p><strong>¿Qué es un esquema en estrella?</strong><br>Una tabla de hechos con medidas, unida a tablas de dimensiones que la describen. Simplifica las consultas de análisis.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://docs.databricks.com/aws/en/getting-started/free-edition">Databricks Free Edition</a></li>
+      <li><a href="https://docs.databricks.com/aws/en/getting-started/free-edition-limitations">Limitaciones de Free Edition</a></li>
+      <li><a href="https://docs.databricks.com/aws/en/lakehouse/medallion">Arquitectura medallion</a></li>
+      <li><a href="https://docs.databricks.com/aws/en/ingestion/file-upload/upload-to-volume">Subir archivos a un volumen</a></li>
+      <li><a href="https://docs.databricks.com/aws/en/sql/language-manual/functions/read_files">Función read_files</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
   <section id="modulo-10">
     <h2>Módulo 10. Plataformas analíticas y de datos intensivos <span class="star" title="Tema principal del puesto">★</span></h2>
-    <p class="pendiente">Contenido pendiente.</p>
+    <h3>1. Qué es, en palabras simples</h3>
+    <p>Son sistemas diseñados para manejar muchos datos. Hay dos usos distintos: atender operaciones del día a día (<strong>OLTP</strong>) y analizar grandes historiales (<strong>OLAP</strong>).</p>
+
+    <h3>2. Ejemplo de la vida real</h3>
+    <p>Crear un ticket toca una fila y debe ser inmediato. «¿Cuántos tickets por categoría hubo en marzo?» lee millones de filas. Si lo haces sobre la misma base, el informe puede frenar a los usuarios.</p>
+
+    <h3>3. Cómo funciona técnicamente</h3>
+    <div class="tabla"><table>
+      <thead><tr><th></th><th>OLTP</th><th>OLAP</th></tr></thead>
+      <tbody>
+        <tr><td>Operaciones</td><td>Muchas lecturas y escrituras pequeñas</td><td>Lecturas grandes, pocas escrituras</td></tr>
+        <tr><td>Datos</td><td>Estado actual</td><td>Historial</td></tr>
+        <tr><td>Almacenamiento habitual</td><td>Por filas</td><td>Por columnas</td></tr>
+        <tr><td>Ejemplo</td><td>PostgreSQL de la aplicación</td><td>Data warehouse</td></tr>
+      </tbody>
+    </table></div>
+    <ul>
+      <li><strong>Parquet</strong> guarda por columnas y comprime. El motor lee solo las columnas que necesita y puede saltarse bloques que no cumplen el filtro.</li>
+      <li><strong>Particionar</strong> es repartir los datos en carpetas, por ejemplo <code>mes=3/</code>. Un filtro por esa clave lee solo esa carpeta.</li>
+      <li><strong>Batch:</strong> procesar un bloque acumulado, por ejemplo cada noche. <strong>Streaming:</strong> procesar los eventos conforme llegan. Spark Structured Streaming usa por defecto <em>micro-lotes</em>.</li>
+    </ul>
+
+    <h3>4. Errores y confusiones comunes</h3>
+    <ul>
+      <li>Particionar por una columna con muchísimos valores, como el id: salen miles de archivos diminutos.</li>
+      <li>Usar streaming cuando un lote cada hora basta.</li>
+      <li>Medir una sola vez: la caché cambia los tiempos.</li>
+      <li>Creer que Parquet sirve para actualizar filas sueltas.</li>
+      <li>En streaming, suponer que los eventos llegan en orden y una sola vez.</li>
+    </ul>
+
+    <h3>5. Práctica: la misma consulta sobre CSV y Parquet</h3>
+    <p><strong>Requisitos:</strong> entorno virtual con <code>duckdb</code> y unos 250 MB libres.</p>
+    <p><strong>Prompt para Claude Code:</strong></p>
+    <pre><code>Crea comparar.py con DuckDB: genera un millón de tickets sintéticos en CSV,
+conviértelos a Parquet y a Parquet particionado por mes, y mide la mediana de
+cinco ejecuciones de una consulta por categoría de un mes. Explica las diferencias.</code></pre>
+    <p><strong>Pasos:</strong></p>
+    <ol>
+      <li><code>python -m pip install duckdb</code></li>
+      <li>Crea el archivo y ejecuta <code>python comparar.py</code></li>
+    </ol>
+    <p><strong>Código:</strong></p>
+    <p>Archivo <code>comparar.py</code>:</p>
+    <pre><code>import time
+from pathlib import Path
+
+import duckdb
+
+con = duckdb.connect()
+
+# Un millón de tickets sintéticos.
+con.execute("""
+COPY (
+  SELECT
+    i AS id,
+    ['billing', 'technical', 'account', 'other'][1 + i % 4] AS category,
+    TIMESTAMP '2026-01-01' + to_minutes(i % 500000) AS created_at,
+    repeat('texto del ticket ', 10) AS body,
+    month(TIMESTAMP '2026-01-01' + to_minutes(i % 500000)) AS mes
+  FROM range(1000000) t(i)
+) TO 'tickets.csv' (HEADER)
+""")
+con.execute("COPY (FROM 'tickets.csv') TO 'tickets.parquet'")
+con.execute(
+    "COPY (FROM 'tickets.csv') TO 'por_mes' "
+    "(FORMAT parquet, PARTITION_BY (mes), OVERWRITE_OR_IGNORE)"
+)
+
+
+def medir(nombre: str, origen: str) -&gt; None:
+    consulta = f"SELECT category, count(*) FROM {origen} WHERE mes = 3 GROUP BY category"
+    tiempos = []
+    for _ in range(5):
+        inicio = time.perf_counter()
+        con.execute(consulta).fetchall()
+        tiempos.append((time.perf_counter() - inicio) * 1000)
+    print(f"{nombre:22} {sorted(tiempos)[2]:8.1f} ms")
+
+
+for archivo in ("tickets.csv", "tickets.parquet"):
+    print(f"{archivo}: {Path(archivo).stat().st_size / 1e6:.1f} MB")
+medir("CSV", "'tickets.csv'")
+medir("Parquet", "'tickets.parquet'")
+medir("Parquet particionado", "read_parquet('por_mes/*/*.parquet', hive_partitioning = true)")</code></pre>
+    <p><strong>Resultado esperado</strong> (los tiempos cambian según el equipo):</p>
+    <pre><code>tickets.csv: 208.1 MB
+tickets.parquet: 10.0 MB
+CSV                       200.7 ms
+Parquet                     2.7 ms
+Parquet particionado        2.4 ms</code></pre>
+    <p>El texto repetido comprime muy bien, así que con datos reales la diferencia de tamaño será menor. Con tan pocos datos, particionar apenas cambia el tiempo.</p>
+    <p><strong>Estado:</strong> ejecutado con Python 3.14.4 y DuckDB 2.0.1, en un equipo de 8 hilos.</p>
+
+    <h3>6. Preguntas de entrevista</h3>
+    <p><strong>¿Por qué no hacer analítica en la base de producción?</strong><br>Las consultas grandes compiten con las operaciones de los usuarios. Copio los datos a un sistema analítico, aceptando algo de retraso.</p>
+    <p><strong>¿Cómo eliges la clave de partición?</strong><br>Una columna por la que casi siempre se filtra y con pocos valores, como la fecha.</p>
+    <p><strong>¿Batch o streaming?</strong><br>Depende del retraso que el negocio tolere. Para un informe diario, batch. Para detectar un pico de fallos en minutos, streaming.</p>
+
+    <h3>7. Fuentes oficiales</h3>
+    <ul>
+      <li><a href="https://learn.microsoft.com/en-us/azure/architecture/data-guide/relational-data/online-analytical-processing">Microsoft: OLAP y OLTP</a></li>
+      <li><a href="https://duckdb.org/docs/2.0/data/parquet/overview.html">DuckDB: Parquet</a></li>
+      <li><a href="https://duckdb.org/docs/2.0/data/partitioning/hive_partitioning.html">DuckDB: particiones</a></li>
+      <li><a href="https://spark.apache.org/docs/latest/streaming/index.html">Spark: Structured Streaming</a></li>
+    </ul>
     <p><a href="#indice">Volver al índice</a></p>
   </section>
 
