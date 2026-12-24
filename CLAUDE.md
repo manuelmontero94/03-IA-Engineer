@@ -2,9 +2,23 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Current state
+## The guide
 
-There is no application code yet: no stack chosen, and no build, lint or test commands. When the first spec introduces them, add the commands (including how to run a single test) and the architecture here, and remove this section.
+The deliverable is `guia/index.html`: a study guide in Spanish for an AI Engineer interview (SPEC 01). Open it with `xdg-open guia/index.html`. The repository has no application code and no build, lint or test commands; the code inside the guide is for the reader to write in a project of their own.
+
+It is a single file with inline CSS, no scripts and no external assets, so it must keep working offline. Sections, in order:
+
+- `#indice`, `#introduccion`, `#requisitos` (job requirements mapped to modules).
+- `#modulo-01` to `#modulo-13`, each with the same seven numbered blocks (see "Modelo de datos" in SPEC 01).
+- `#proyecto`: a support ticket platform built in stages `#etapa-1` to `#etapa-7`.
+- `#plan`, `#entrevista`, `#glosario`.
+
+When editing it:
+
+- Keep the index, the requirements table, the module-per-stage table, the 7-day plan and the glossary consistent with the sections they point to.
+- Say whether each piece of code was actually run (the "Estado" lines), and why when it wasn't. Test code in a temporary folder outside the repository.
+- No mandatory exercise may require payment or an API key.
+- At 375 px wide, only code blocks and tables may scroll horizontally.
 
 ## Spec-driven workflow
 

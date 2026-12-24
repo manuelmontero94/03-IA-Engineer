@@ -1,6 +1,6 @@
 # SPEC 01 — Guía de preparación para entrevista de IA Engineer
 
-> **Status:** Draft
+> **Status:** Implementada
 > **Depends on:** ninguno
 > **Date:** 2026-12-23
 > **Objective:** Crear una guía HTML en español que explique y haga practicar los conceptos del puesto de IA Engineer, y los una en un proyecto final.
@@ -95,17 +95,17 @@ En cada paso con contenido técnico se consultan las fuentes oficiales y se ejec
 
 ## Criterios de aceptación
 
-- [ ] `guia/index.html` abre con doble clic, sin servidor, sin internet y sin errores en la consola.
-- [ ] Existen los 13 módulos y cada uno contiene los 7 bloques en orden.
-- [ ] Todos los enlaces del índice llevan a una sección existente.
-- [ ] Cada requisito técnico del puesto aparece en la tabla con al menos un módulo.
-- [ ] Cada módulo cita al menos una fuente oficial consultada durante la implementación.
-- [ ] Cada práctica incluye un prompt para Claude Code y un resultado esperado.
-- [ ] Cada práctica indica si su código se ejecutó o si no se pudo probar, y por qué.
-- [ ] Ninguna práctica obligatoria requiere pago ni API key.
-- [ ] Cada módulo se usa en al menos una etapa del proyecto final o indica por qué no.
-- [ ] El plan de 7 días cubre los 6 temas principales antes del día 6.
-- [ ] El texto se lee sin desplazamiento horizontal en una pantalla de 375 px; solo los bloques de código y las tablas pueden desplazarse.
+- [x] `guia/index.html` abre con doble clic, sin servidor, sin internet y sin errores en la consola.
+- [x] Existen los 13 módulos y cada uno contiene los 7 bloques en orden.
+- [x] Todos los enlaces del índice llevan a una sección existente.
+- [x] Cada requisito técnico del puesto aparece en la tabla con al menos un módulo.
+- [x] Cada módulo cita al menos una fuente oficial consultada durante la implementación.
+- [x] Cada práctica incluye un prompt para Claude Code y un resultado esperado.
+- [x] Cada práctica indica si su código se ejecutó o si no se pudo probar, y por qué.
+- [x] Ninguna práctica obligatoria requiere pago ni API key.
+- [x] Cada módulo se usa en al menos una etapa del proyecto final o indica por qué no.
+- [x] El plan de 7 días cubre los 6 temas principales antes del día 6.
+- [x] El texto se lee sin desplazamiento horizontal en una pantalla de 375 px; solo los bloques de código y las tablas pueden desplazarse.
 
 ## Decisiones
 
