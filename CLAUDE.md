@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The deliverable is `guia/index.html`: a study guide in Spanish for an AI Engineer interview (SPEC 01). Open it with `xdg-open guia/index.html`. The repository has no application code and no build, lint or test commands; the code inside the guide is for the reader to write in a project of their own.
 
+GitHub Pages publishes the root of `master` at https://manuelmontero94.github.io/03-IA-Engineer/. The root `index.html` only redirects to the guide; keep content in `guia/index.html`.
+
 It is a single file with inline CSS, no scripts and no external assets, so it must keep working offline. Sections, in order:
 
 - `#indice`, `#introduccion`, `#requisitos` (job requirements mapped to modules).
